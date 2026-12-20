@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CommandBlock — Minecraft servers, built by AI</title>
+  <meta name="description" content="CommandBlock is a native Go desktop app that plans, builds, configures, and syncs Minecraft servers with AI — with Modrinth and Hangar research, generated plugins, local play, and one-click hosting sync.">
+  <meta name="theme-color" content="#0D4F4B">
+  <meta property="og:title" content="CommandBlock — Minecraft servers, built by AI">
+  <meta property="og:description" content="Describe the server you want. CommandBlock plans it, builds it, tests it, and keeps it synced with your host.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="CommandBlock home">
+        <span class="brand-mark" aria-hidden="true">CB</span>
+        <span class="brand-name">CommandBlock</span>
+      </a>
+
+      <nav class="main-nav" id="main-nav" aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#how-it-works">How it works</a>
+        <a href="#hosting">Hosting</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="icon-button" id="theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle color theme">
+          <svg class="icon icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          <svg class="icon icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <a class="btn btn-ghost header-github" href="https://github.com/wayback09/CommandBlock" target="_blank" rel="noreferrer">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn-primary header-cta" href="#download">Get started</a>
+        <button class="icon-button nav-toggle" id="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="main-nav">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Native Go desktop app · Pure Go UI</p>
+          <h1>Minecraft servers,<br><span class="accent-text">built by AI.</span></h1>
+          <p class="lead">
+            Describe the server you want in plain language. CommandBlock researches Modrinth and Hangar,
+            weighs the options, writes missing plugins, configures everything, tests startup, and keeps it
+            synced with your host — while all the heavy work stays on your machine.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary btn-lg" href="#download">Get started</a>
+            <a class="btn btn-outline btn-lg" href="https://github.com/wayback09/CommandBlock" target="_blank" rel="noreferrer">View on GitHub</a>
+          </div>
+          <ul class="hero-points" aria-label="Highlights">
+            <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> Paper, Fabric &amp; NeoForge</li>
+            <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> Bring your own AI key</li>
+            <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> Never touches your worlds</li>
+          </ul>
+        </div>
+
+        <div class="hero-visual" aria-label="CommandBlock app preview">
+          <div class="app-window">
+            <div class="app-chrome">
+              <div class="app-brand">
+                <span class="brand-mark brand-mark-sm">CB</span>
+                <span>CommandBlock</span>
+              </div>
+              <div class="app-nav">
+                <span class="app-nav-item active">Servers</span>
+                <span class="app-nav-item">Settings</span>
+              </div>
+              <span class="app-new">New server</span>
+            </div>
+            <div class="app-body">
+              <div class="app-hero">
+                <div class="app-pill"><span class="app-dot"></span> Ready</div>
+                <div class="app-hero-row">
+                  <div>
+                    <h3>Emerald SMP</h3>
+                    <p>Paper 1.21.4 · 4096 MB RAM · up to 20 players</p>
+                  </div>
+                  <span class="app-addr">localhost:25565</span>
+                </div>
+                <div class="app-hero-actions">
+                  <span class="app-btn app-btn-light">Open server</span>
+                  <span class="app-btn app-btn-dark">Ask AI</span>
+                </div>
+              </div>
+              <div class="app-panel">
+                <h4>Quick-start a server</h4>
+                <p>Launch a fresh AI-planned world from a preset.</p>
+                <div class="app-recipe"><span>Cozy Vanilla+ SMP</span><code>Paper 1.21.4</code></div>
+                <div class="app-recipe"><span>Modded Adventure Pack</span><code>Fabric 1.21.4</code></div>
+              </div>
+              <div class="app-list">
+                <div class="app-list-head"><span>All environments</span><code>2 servers</code></div>
+                <div class="app-row">
+                  <div>
+                    <strong>Emerald SMP <span class="tag tag-ready">Ready</span></strong>
+                    <code>Paper 1.21.4 · Updated 12m ago</code>
+                  </div>
+                  <div class="app-row-actions"><span class="app-btn-sm">Chat</span><span class="app-btn-sm app-btn-primary">Open</span></div>
+                </div>
+                <div class="app-row">
+                  <div>
+                    <strong>Redstone Lab <span class="tag tag-review">Review</span></strong>
+                    <code>Fabric 1.21.4 · Updated 2h ago</code>
+                  </div>
+                  <div class="app-row-actions"><span class="app-btn-sm">Chat</span><span class="app-btn-sm app-btn-primary">Open</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">Features</p>
+          <h2>Everything from idea to running server.</h2>
+          <p class="section-lead">AI makes the choices and edits the details. CommandBlock does the downloads, builds, and file operations — deterministically, locally, and cheaply.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </div>
+            <h3>AI research with receipts</h3>
+            <p>Searches Modrinth and Hangar, ranks compatibility, freshness, popularity, licensing, and fit. Every choice comes with a reason and rejected alternatives — before anything is built.</p>
+          </article>
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg>
+            </div>
+            <h3>Generated plugins &amp; mods</h3>
+            <p>When no catalog item fits, the AI writes a Paper plugin or Fabric/NeoForge mod from a scaffolded Gradle project, compiles it with a managed JDK, and repairs build errors. Always flagged for approval.</p>
+          </article>
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>
+            </div>
+            <h3>Heavy work stays local</h3>
+            <p>Downloads, checksum checks, dependency resolution, config validation, Gradle builds, and server processes are plain Go code. The model only decides and edits text — keeping AI usage minimal.</p>
+          </article>
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a10 10 0 1 0-10-10"/><path d="M12 6v6l4 2"/></svg>
+            </div>
+            <h3>Test before you play</h3>
+            <p>CommandBlock starts the server once, watches startup and logs, generates default plugin configs, and repairs issues. EULA acceptance is always an explicit click — never automatic.</p>
+          </article>
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 1-9 9H5l-2 2V12a9 9 0 1 1 18 0z"/><path d="M8 12h8M12 8v8"/></svg>
+            </div>
+            <h3>Sync with rollback</h3>
+            <p>Connect a Calagopus panel or SFTP host once. Sync uploads only changed managed files, restarts, verifies startup, and rolls back automatically if the server breaks.</p>
+          </article>
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+            </div>
+            <h3>Bring your own AI</h3>
+            <p>Use any OpenAI-compatible endpoint and key, stored in your OS credential store. Paste a key and CommandBlock loads the provider's models so you can pick one — or type a custom model.</p>
+          </article>
+        </div>
+
+        <div class="platform-strip reveal" aria-label="Supported platforms and hosts">
+          <div>
+            <span class="strip-label">Platforms</span>
+            <div class="chips">
+              <span class="chip">Paper</span><span class="chip">Fabric</span><span class="chip">NeoForge</span>
+            </div>
+          </div>
+          <div>
+            <span class="strip-label">Catalogs</span>
+            <div class="chips"><span class="chip">Modrinth</span><span class="chip">Hangar</span></div>
+          </div>
+          <div>
+            <span class="strip-label">Hosting</span>
+            <div class="chips"><span class="chip">Calagopus</span><span class="chip">SFTP</span><span class="chip">Manual ZIP</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tinted" id="how-it-works">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">How it works</p>
+          <h2>Describe. Review. Play or sync.</h2>
+          <p class="section-lead">No terminal archaeology, no guesswork around plugin versions. You approve the plan; CommandBlock handles the rest.</p>
+        </div>
+        <ol class="steps">
+          <li class="step reveal">
+            <span class="step-number">01</span>
+            <h3>Describe the server</h3>
+            <p>Chat in plain language — version, player count, plugins or mods, difficulty, PvP, and the feel you want. Missing essentials are asked with quick choices; everything else gets sensible defaults.</p>
+          </li>
+          <li class="step reveal">
+            <span class="step-number">02</span>
+            <h3>Review the plan</h3>
+            <p>See every plugin/mod with its source and reason, any generated items clearly marked, config intents, rejected alternatives, and the EULA notice. Nothing downloads until you approve.</p>
+          </li>
+          <li class="step reveal">
+            <span class="step-number">03</span>
+            <h3>Build &amp; verify</h3>
+            <p>CommandBlock installs Paper, Fabric, or NeoForge, resolves dependencies, edits server.properties and plugin configs, compiles generated code, and runs a startup check.</p>
+          </li>
+          <li class="step reveal">
+            <span class="step-number">04</span>
+            <h3>Play or sync</h3>
+            <p>Start the server locally with a live console, or connect a host and press Sync changes. Later edits in chat become small incremental syncs — with rollback if anything breaks.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="hosting">
+      <div class="container hosting-grid">
+        <div class="hosting-copy">
+          <p class="eyebrow">Hosting sync</p>
+          <h2>One button. Changed files only.</h2>
+          <p class="section-lead">CommandBlock treats your local server folder as the source of truth. Each host target keeps a manifest of what was last deployed, so a sync is a hash diff — not a full re-upload.</p>
+          <ul class="check-list">
+            <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Managed files only.</strong> Server software, plugin/mod jars, server.properties, and edited configs. Worlds, logs, and player data are never touched.</span></li>
+            <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Drift protection.</strong> If files on the server changed outside CommandBlock, it backs them up before overwriting and asks you first.</span></li>
+            <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Automatic rollback.</strong> For Calagopus panels, a failed startup restores the previous files and restarts automatically.</span></li>
+            <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Crash-safe.</strong> A write-ahead journal recovers interrupted syncs on the next run.</span></li>
+          </ul>
+          <div class="host-pills">
+            <span class="host-pill"><strong>Calagopus</strong><small>API · resumable uploads · auto restart</small></span>
+            <span class="host-pill"><strong>SFTP</strong><small>any host · delta upload · restart guidance</small></span>
+            <span class="host-pill"><strong>Manual ZIP</strong><small>Aternos &amp; others · update + rollback packages</small></span>
+          </div>
+        </div>
+
+        <div class="sync-card" aria-label="Sync pipeline">
+          <div class="sync-card-head">
+            <span class="sync-status"><span class="app-dot"></span> Sync changes</span>
+            <code>Emerald SMP → Calagopus</code>
+          </div>
+          <div class="sync-pipeline">
+            <div class="sync-step done"><span>1</span><div><strong>Backup</strong><small>remote files snapshotted</small></div></div>
+            <div class="sync-step done"><span>2</span><div><strong>Stop</strong><small>server waits for offline state</small></div></div>
+            <div class="sync-step active"><span>3</span><div><strong>Upload delta</strong><small>3 changed files · 1.2 MB</small></div><div class="sync-bar"><span style="width:72%"></span></div></div>
+            <div class="sync-step"><span>4</span><div><strong>Start &amp; verify</strong><small>wait for clean startup line</small></div></div>
+            <div class="sync-step"><span>5</span><div><strong>Done</strong><small>manifest updated · rollback ready</small></div></div>
+          </div>
+          <div class="sync-footer">
+            <code>world/ · logs/ · player data → never synced</code>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tinted" id="download">
+      <div class="container download-card">
+        <div class="download-copy">
+          <p class="eyebrow">Open source</p>
+          <h2>Ready to build your first world?</h2>
+          <p class="section-lead">CommandBlock is a single pure-Go binary built with MyGo native UI — no webview, no Electron, no cgo. Clone it, build it, and point it at your AI provider.</p>
+          <div class="download-actions">
+            <a class="btn btn-primary btn-lg" href="https://github.com/wayback09/CommandBlock" target="_blank" rel="noreferrer">View source on GitHub</a>
+            <a class="btn btn-outline btn-lg" href="https://github.com/wayback09/CommandBlock/releases" target="_blank" rel="noreferrer">Releases</a>
+          </div>
+          <p class="download-note">Linux packages (.deb, .rpm, tar.gz, PKGBUILD) are produced locally by <code>go tool mygo build</code>.</p>
+        </div>
+        <div class="terminal-card">
+          <div class="terminal-head">
+            <span class="terminal-dot"></span><span class="terminal-dot"></span><span class="terminal-dot"></span>
+            <code>terminal</code>
+          </div>
+          <div class="terminal-body">
+            <div class="term-line"><span class="prompt">$</span> git clone https://github.com/wayback09/CommandBlock.git</div>
+            <div class="term-line"><span class="prompt">$</span> cd CommandBlock</div>
+            <div class="term-line"><span class="prompt">$</span> go tool mygo dev</div>
+            <div class="term-sep"></div>
+            <div class="term-line dim"><span class="prompt">#</span> package for this machine</div>
+            <div class="term-line"><span class="prompt">$</span> go tool mygo build</div>
+            <div class="term-line dim"><span class="prompt">#</span> run checks</div>
+            <div class="term-line"><span class="prompt">$</span> go test ./... -count=1 &amp;&amp; go tool mygo vet</div>
+          </div>
+          <button class="copy-button" id="copy-command" type="button" data-command="git clone https://github.com/wayback09/CommandBlock.git">Copy clone command</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="container faq-container">
+        <div class="section-head">
+          <p class="eyebrow">FAQ</p>
+          <h2>Questions, answered.</h2>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Is CommandBlock free?</summary>
+            <div class="faq-answer"><p>The app is open source and uses your own OpenAI-compatible API key (BYOK), so you only pay your AI provider for what you use. CommandBlock deliberately keeps heavy work in Go to minimize token usage.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary>Which servers and mod loaders are supported?</summary>
+            <div class="faq-answer"><p>Minecraft Java Edition: Paper for plugins, plus Fabric and NeoForge for mods. Plugin discovery covers Modrinth and Hangar (Paper-only).</p></div>
+          </details>
+          <details class="faq-item">
+            <summary>Does it sync my world or player data?</summary>
+            <div class="faq-answer"><p>No. CommandBlock only syncs files it manages — server software, plugin/mod jars, <code>server.properties</code>, and edited configs. Worlds, logs, caches, and player data are excluded.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary>What if my host is Aternos or has no API?</summary>
+            <div class="faq-answer"><p>Choose the manual ZIP host profile. CommandBlock packages only the changed files into a small update ZIP, plus a rollback ZIP and step-by-step instructions for your host's file manager.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary>Do I need Java or Gradle installed?</summary>
+            <div class="faq-answer"><p>No. CommandBlock detects a compatible Java runtime or downloads a managed Temurin JDK, and uses a cached Gradle distribution to compile generated plugins/mods.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary>What about generated plugins and the Minecraft EULA?</summary>
+            <div class="faq-answer"><p>Generated items are always marked in the plan and require approval; they run with normal server permissions. EULA acceptance is never automatic — CommandBlock asks you explicitly before the first startup.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary>Who owns plugins and mods generated for my server?</summary>
+            <div class="faq-answer"><p>You do. Plugins, mods, source files, and configurations generated for your server belong to the respective user who requested them, and CommandBlock claims no ownership over that output. Built-in templates and the application itself remain Apache-2.0 licensed, and you remain responsible for third-party dependencies and the Minecraft EULA.</p></div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <a class="brand" href="#top">
+          <span class="brand-mark" aria-hidden="true">CB</span>
+          <span class="brand-name">CommandBlock</span>
+        </a>
+        <p>Minecraft servers, built by AI. Native Go desktop app with MyGo native UI.</p>
+      </div>
+      <div class="footer-links">
+        <div>
+          <h3>Product</h3>
+          <a href="#features">Features</a>
+          <a href="#how-it-works">How it works</a>
+          <a href="#hosting">Hosting sync</a>
+        </div>
+        <div>
+          <h3>Project</h3>
+          <a href="https://github.com/wayback09/CommandBlock" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/wayback09/CommandBlock/releases" target="_blank" rel="noreferrer">Releases</a>
+          <a href="https://github.com/egoist/mygo" target="_blank" rel="noreferrer">MyGo</a>
+        </div>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <span>Built with Go and MyGo. Licensed under <a href="https://github.com/wayback09/CommandBlock/blob/main/LICENSE" target="_blank" rel="noreferrer">Apache-2.0</a>.</span>
+      <span>Generated plugins and mods belong to their respective users.</span>
+      <span>Not affiliated with Mojang or Microsoft.</span>
+    </div>
+  </footer>
+
+  <script src="main.js"></script>
+</body>
+</html>
