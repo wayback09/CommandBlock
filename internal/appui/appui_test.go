@@ -242,7 +242,7 @@ func TestHostingPendingManualCardAndConfirm(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.router.Push("/server/" + meta.ID + "?tab=2")
-	tt := ui.NewTester(a.View, 1200, 800)
+	tt := ui.NewTester(a.View, 1200, 1200)
 	for _, want := range []string{"Hosting", "My Aternos", "Sync #1 is waiting for you", "commandblock-update-1.zip", "It’s running — confirm", "It didn’t start — undo"} {
 		if !tt.HasText(want) {
 			t.Errorf("missing %q in hosting pending card, texts=%q", want, tt.Texts())

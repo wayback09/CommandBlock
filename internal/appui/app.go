@@ -115,31 +115,46 @@ func NewApp(root, cacheRoot string, secrets hosting.Secrets) *App {
 func (a *App) AttachWindow(win *mygo.Window) { a.win = win }
 
 func (a *App) View() {
-	nav := ui.NewSignal(ui.Untrack(a.router.Path))
+	c := ui.Current()
+	c.SetThemes(nordicMintLightTheme(), nordicMintDarkTheme())
 	ui.Watch(a.router.Path, func(p, _ string) {
-		if p != "" {
-			nav.Set(p)
-		}
 		if p == "/" || strings.HasPrefix(p, "/server/") {
 			a.refreshProjects()
 		}
 	})
-	ui.Watch(nav.Get, func(p, prev string) {
-		if p != "" && p != ui.Untrack(a.router.Path) {
-			a.router.Push(p)
-		}
-	})
-	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-		ui.Sidebar(nav, func() {
-			ui.SidebarSection("CommandBlock", nil, func() {
-				ui.SidebarItem("/", nil, "Servers")
-				ui.SidebarItem("/settings", nil, "Settings")
+	ui.Column().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
+		s.Background(s.Palette.Background),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Shrink(0)).Children(func() {
+			ui.Row().Style(
+				s.Width(s.Fill), s.MaxWidth(1040), s.Padding(24, 24, 14, 24),
+				s.Gap(16), s.Align(s.Center), s.Justify(s.SpaceBetween), s.MinWidth(0),
+			).Children(func() {
+				ui.Row().Style(s.Direction(s.Horizontal), s.Gap(10), s.Align(s.Center), s.Shrink(0)).Children(func() {
+					ui.Box().Style(
+						s.Width(32), s.Height(32), s.Radius(8), s.Background(s.Palette.Accent),
+						s.Align(s.Center), s.Justify(s.Center), s.Shrink(0),
+					).Children(func() {
+						ui.Text("CB").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.AccentText))
+					})
+					ui.Text("CommandBlock").Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+				})
+				ui.Row().Style(
+					s.Direction(s.Horizontal), s.Gap(2), s.Padding(4), s.Radius(999),
+					s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface),
+					s.Align(s.Center), s.Shrink(0),
+				).Children(func() {
+					a.navButton("Servers", func() bool {
+						p := a.router.Path()
+						return p == "/" || strings.HasPrefix(p, "/server/")
+					}, "/")
+					a.navButton("Settings", func() bool { return a.router.Path() == "/settings" }, "/settings")
+				})
+				ui.Button("New server").Style(headerPrimaryButtonStyle).OnClick(a.newProject)
 			})
-		}).Label("Navigation").Style(
-			s.Width(200), s.MinWidth(200), s.Height(s.Fill), s.Shrink(0),
-			s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border),
-		)
-		ui.Box().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
+		})
+		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
 			a.router.View(func(r *ui.Route) {
 				switch {
 				case r.Match("/"):
@@ -160,6 +175,24 @@ func (a *App) View() {
 			})
 		})
 	})
+}
+
+func (a *App) navButton(label string, active func() bool, target string) {
+	ui.Button(label).Style(
+		s.Radius(999), s.Background(s.Transparent), s.BorderWidth(0), s.Padding(6, 16), s.FontSize(13),
+		s.Dynamic(func() s.Attr {
+			if active() {
+				return s.Of(
+					s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText),
+					s.FontWeight(s.Semibold), s.Hover(s.Background(s.Palette.Accent)),
+				)
+			}
+			return s.Of(
+				s.Background(s.Transparent), s.TextColor(s.Palette.TextMuted), s.FontWeight(s.Medium),
+				s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+			)
+		}),
+	).OnClick(func() { a.router.Push(target) })
 }
 
 func (a *App) refreshProjects() {
@@ -327,44 +360,47 @@ func (h hostingSecrets) Delete(key string) error {
 func (a *App) hostingSecrets() hosting.Secrets { return hostingSecrets{a: a} }
 
 func (a *App) homeView(r *ui.Route) {
-	r.Page().Style(pageStyle, s.Overflow(s.Scroll))
-	ui.Column().Style(s.Gap(18), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
-			ui.Column().Style(s.Gap(4), s.Grow(1), s.MinWidth(0)).Children(func() {
-				ui.Text("CommandBlock").Style(titleStyle)
-				ui.Text("Describe a Minecraft server in plain language. The AI weighs plugins on Modrinth and Hangar, builds anything missing, configures everything, and keeps it synced with your host.").Style(mutedStyle)
-			})
-			ui.PrimaryButton("New server").OnClick(func() { a.newProject(r) })
-		})
-		ui.Show(func() bool { return !a.aiConfigured.Get() }, func() {
-			ui.Row().Style(warnCardStyle).Children(func() {
-				ui.Column().Style(s.Grow(1), s.Gap(2), s.MinWidth(0)).Children(func() {
-					ui.Text("Connect an AI provider to start").Style(h3Style)
-					ui.Text("Bring your own OpenAI-compatible endpoint and key. It is stored in your system keychain.").Style(mutedStyle)
+	r.Page().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0), s.Gap(0), s.Overflow(s.Clip))
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+			ui.Column().Style(
+				s.Width(s.Fill), s.MaxWidth(1040), s.Padding(14, 24, 28, 24),
+				s.Gap(22), s.MinWidth(0),
+			).Children(func() {
+				a.homeHero(r)
+				ui.Show(func() bool { return !a.aiConfigured.Get() }, func() {
+					ui.Row().Style(s.Of(warnCardStyle, s.Padding(12, 14), s.Radius(12)), s.Align(s.Center), s.Gap(12), s.Width(s.Fill)).Children(func() {
+						ui.Column().Style(s.Grow(1), s.Gap(2), s.MinWidth(0)).Children(func() {
+							ui.Text("Connect an AI provider to start").Style(h3Style)
+							ui.Text("Bring your own OpenAI-compatible endpoint and key. It is stored in your system keychain.").Style(mutedStyle)
+						})
+						ui.Button("Open settings").Style(cardSecondaryButtonStyle).OnClick(func() { a.router.Push("/settings") })
+					})
 				})
-				ui.Button("Open settings").OnClick(func() { a.router.Push("/settings") })
-			})
-		})
-		ui.Show(func() bool { return len(a.projects.Get()) == 0 }, func() {
-			ui.Column().Style(cardStyle).Children(func() {
-				ui.Text("No servers yet").Style(h3Style)
-				ui.Text("Click New server and describe what you want, for example:").Style(mutedStyle)
-				examples := []string{
-					"A friendly 1.21.4 Paper survival server for 20 friends with land claims and an economy shop",
-					"Hardcore modded 1.21.1 Fabric server with a modded RPG feel and 10 players",
-					"A small creative building server with WorldEdit and plots",
-				}
-				for _, ex := range examples {
-					prompt := ex
-					ui.Button(prompt).OnClick(func() { a.newProjectWithPrompt(r, prompt) })
-				}
-			})
-		}, func() {
-			ui.Column().Style(s.Gap(10)).Children(func() {
-				ui.Text("Your servers").Style(h2Style)
-				ui.Row().Style(rowWrap).Children(func() {
-					ui.For(a.projects, func(p model.ProjectMeta) string { return p.ID }, func(p model.ProjectMeta) {
-						a.projectCard(p)
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+					ui.Text("All environments").Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+					ui.Text(func() string {
+						n := len(a.projects.Get())
+						if n == 1 {
+							return "1 server"
+						}
+						return fmt.Sprintf("%d servers", n)
+					}).Style(monoMeta)
+				})
+				ui.Dynamic(func() {
+					ps := a.projects.Get()
+					if len(ps) == 0 {
+						ui.Column().Style(launchCardStyle, s.Width(s.Fill)).Children(func() {
+							ui.Text("No servers yet").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+							ui.Text("Click New server and describe what you want, or pick a quick-start recipe above.").Style(mutedStyle)
+						})
+						return
+					}
+					ui.Row().Style(s.Width(s.Fill), s.Gap(16), s.Wrap(true), s.Align(s.Start), s.MinWidth(0)).Children(func() {
+						for _, p := range ps {
+							p := p
+							a.projectCard(p)
+						}
 					})
 				})
 			})
@@ -372,34 +408,152 @@ func (a *App) homeView(r *ui.Route) {
 	})
 }
 
-func (a *App) projectCard(p model.ProjectMeta) {
-	ui.Column().Style(cardStyle, s.Width(320)).Children(func() {
-		ui.Row().Style(rowGap).Children(func() {
-			ui.Text(p.Name).Style(h3Style, s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-			switch p.Phase {
-			case model.PhaseReady:
-				accentBadgeEl(phaseLabel(p.Phase))
-			default:
-				badgeEl(phaseLabel(p.Phase))
-			}
+func (a *App) homeHero(r *ui.Route) {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Gap(20), s.MinWidth(0)).Children(func() {
+		ui.Column().Style(
+			heroCardStyle, s.Grow(7), s.Basis(0), s.MinWidth(0),
+		).Children(func() {
+			ui.Dynamic(func() {
+				ps := a.projects.Get()
+				if len(ps) == 0 {
+					a.heroTop("AI ready to build", "Start your first Minecraft server",
+						"Describe the server you want in plain language. CommandBlock plans it, builds it, and keeps it synced with your host.",
+						"Paper · Fabric · NeoForge")
+					ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+						ui.Button("New server").Style(heroLightButtonStyle).OnClick(func() { a.newProjectWithPrompt("") })
+						ui.Button("Open settings").Style(heroDarkButtonStyle).OnClick(func() { a.router.Push("/settings") })
+					})
+					return
+				}
+				p := ps[0]
+				spec, _ := a.Store.LoadSpec(p.ID)
+				status := "Draft"
+				switch p.Phase {
+				case model.PhaseReady:
+					status = "Ready"
+				case model.PhasePlanned:
+					status = "Review"
+				}
+				meta := loaderLabel(p.Loader)
+				if p.MCVersion != "" {
+					meta += " " + p.MCVersion
+				}
+				if spec.MemoryMB > 0 {
+					meta += fmt.Sprintf(" · %d MB RAM", spec.MemoryMB)
+				}
+				if spec.MaxPlayers > 0 {
+					meta += fmt.Sprintf(" · up to %d players", spec.MaxPlayers)
+				}
+				port := spec.Port
+				if port == 0 {
+					port = 25565
+				}
+				a.heroTop(status, p.Name, meta, fmt.Sprintf("localhost:%d", port))
+				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+					ui.Button("Open server").Style(heroLightButtonStyle).OnClick(func() { a.router.Push("/server/" + p.ID) })
+					ui.Button("Ask AI").Style(heroDarkButtonStyle).OnClick(func() { a.router.Push("/server/" + p.ID + "?tab=0") })
+				})
+			})
 		})
-		ui.Row().Style(s.Direction(s.Horizontal), s.Gap(6), s.Wrap(true)).Children(func() {
-			badgeEl(loaderLabel(p.Loader))
-			if p.MCVersion != "" {
-				badgeEl(p.MCVersion)
+		ui.Column().Style(launchCardStyle, s.Grow(5), s.Basis(0), s.MinWidth(0), s.Gap(16)).Children(func() {
+			ui.Column().Style(s.Gap(4)).Children(func() {
+				ui.Text("Quick-start a server").Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+				ui.Text("Launch a fresh AI-planned world from a preset.").Style(mutedStyle)
+			})
+			recipes := []struct {
+				name, tag, prompt string
+			}{
+				{"Cozy Vanilla+ SMP", "Paper 1.21.4", "A cozy vanilla-plus Paper 1.21.4 survival server for 20 friends with land claims and an economy shop"},
+				{"Modded Adventure Pack", "Fabric 1.21.4", "A modded adventure Fabric 1.21.4 server for 8 players with exploration and RPG mods"},
 			}
-		})
-		if !p.UpdatedAt.IsZero() {
-			ui.Text("Updated " + p.UpdatedAt.Local().Format("Jan 2, 15:04")).Style(smallMuted)
-		}
-		ui.Row().Style(rowGap).Children(func() {
-			ui.PrimaryButton("Open").OnClick(func() { a.router.Push("/server/" + p.ID) })
-			ui.Button("Chat").OnClick(func() { a.router.Push("/server/" + p.ID + "?tab=0") })
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				for _, rec := range recipes {
+					rec := rec
+					ui.Button("").Style(recipeButtonStyle).OnClick(func() {
+						a.newProjectWithPrompt(rec.prompt)
+					}).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8), s.MinWidth(0)).Children(func() {
+							ui.Text(rec.name).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+							ui.Text(rec.tag).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(indigoInk), s.Shrink(0))
+						})
+					})
+				}
+			})
 		})
 	})
 }
 
-func (a *App) newProject(r *ui.Route) {
+func (a *App) heroTop(status, title, meta, chip string) {
+	ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Start), s.Gap(16), s.MinWidth(0)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(6)).Children(func() {
+			ui.Row().Style(
+				s.Direction(s.Horizontal), s.Gap(6), s.Padding(3, 10), s.Radius(999),
+				s.Background(s.Palette.Surface), s.TextColor(s.Palette.Accent),
+				s.Align(s.Center), s.Shrink(0), s.AlignSelf(s.Start),
+			).Children(func() {
+				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(s.Palette.Accent), s.Shrink(0))
+				ui.Text(status).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+			})
+			ui.Text(title).Style(s.FontSize(24), s.FontWeight(s.Bold), s.TextColor(s.Palette.AccentText), s.SingleLine(true))
+			ui.Text(meta).Style(s.FontSize(13), s.LineHeight(1.4), s.TextColor(s.Palette.AccentText), s.Opacity(0.9))
+		})
+		ui.Box().Style(
+			s.Padding(6, 10), s.Radius(10), s.Background(s.Palette.AccentPressed),
+			s.BorderWidth(1), s.BorderColor(s.Palette.AccentHover), s.Shrink(0),
+		).Children(func() {
+			ui.Text(chip).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(s.Palette.AccentText))
+		})
+	})
+}
+
+func (a *App) projectCard(p model.ProjectMeta) {
+	ui.Row().Style(
+		launchCardStyle, s.Width(s.Percent(49)), s.Padding(20), s.Gap(16),
+		s.Align(s.Center), s.Justify(s.SpaceBetween),
+	).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+				ui.Text(p.Name).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.SingleLine(true), s.MinWidth(0))
+				switch p.Phase {
+				case model.PhaseReady:
+					accentBadgeEl("Ready")
+				case model.PhasePlanned:
+					amberBadgeEl("Review")
+				default:
+					badgeEl("Draft")
+				}
+			})
+			meta := loaderLabel(p.Loader)
+			if p.MCVersion != "" {
+				meta += " " + p.MCVersion
+			}
+			if !p.UpdatedAt.IsZero() {
+				meta += " · Updated " + shortAgo(p.UpdatedAt)
+			}
+			ui.Text(meta).Style(monoMeta)
+		})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Shrink(0)).Children(func() {
+			ui.Button("Chat").Style(cardSecondaryButtonStyle).OnClick(func() { a.router.Push("/server/" + p.ID + "?tab=0") })
+			ui.Button("Open").Style(cardPrimaryButtonStyle).OnClick(func() { a.router.Push("/server/" + p.ID) })
+		})
+	})
+}
+
+func shortAgo(t time.Time) string {
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+	}
+}
+
+func (a *App) newProject() {
 	meta, err := a.Store.CreateProject("New Server")
 	if err != nil {
 		ui.Current().Toast("Could not create server: " + err.Error())
@@ -409,13 +563,17 @@ func (a *App) newProject(r *ui.Route) {
 	a.router.Push("/server/" + meta.ID)
 }
 
-func (a *App) newProjectWithPrompt(r *ui.Route, prompt string) {
+func (a *App) newProjectWithPrompt(prompt string) {
 	meta, err := a.Store.CreateProject("New Server")
 	if err != nil {
 		ui.Current().Toast("Could not create server: " + err.Error())
 		return
 	}
 	a.refreshProjects()
+	if prompt == "" {
+		a.router.Push("/server/" + meta.ID)
+		return
+	}
 	a.router.Push("/server/" + meta.ID + "?prefill=" + urlQueryEscape(prompt))
 }
 
@@ -533,122 +691,194 @@ func (a *App) settingsView(r *ui.Route) {
 		}
 	})
 
-	ui.Column().Style(s.Gap(18), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
-		ui.Column().Style(s.Gap(3)).Children(func() {
-			ui.Text("Settings").Style(titleStyle)
-			ui.Text("CommandBlock keeps your keys in the operating system's credential store, not in server folders.").Style(mutedStyle)
-		})
-		ui.Column().Style(cardStyle, s.Width(s.Fill)).Children(func() {
-			sectionHeading("AI provider", "Any OpenAI-compatible chat API with tool calling. Use a gateway URL if you do not use OpenAI directly.")
-			ui.Form(func() {
-				ui.Field("Base URL", func() {
-					ui.TextInput(baseURL).Placeholder("https://api.openai.com/v1").OnChange(scheduleModels).Label("Base URL")
-				}).Description("Include /v1 if your provider expects it.")
-				ui.Field("API key", func() {
-					ui.Row().Style(rowGap).Children(func() {
-						ui.TextInput(keySig).Password(func() bool { return !showKey.Get() }).Placeholder("sk-…").OnChange(scheduleModels).Label("API key").Style(s.Grow(1), s.MinWidth(0))
-						ui.Button(func() string {
-							if showKey.Get() {
-								return "Hide"
-							}
-							return "Show"
-						}).OnClick(func() { showKey.Update(func(b bool) bool { return !b }) })
-					})
-				}).Description("Leave empty if your provider does not need a key (for example a local server). Models load automatically after you paste a key.")
-				ui.Field("Model", func() {
-					ui.TextInput(modelSig).Placeholder("e.g. gpt-4o-mini").Label("Model")
-				}).Description("Type any model name your provider supports, or pick one from the selector that appears after models load.")
-				ui.Show(func() bool { return len(models.Get()) > 0 }, func() {
-					ui.Field("Choose from provider models", func() {
-						ui.Select(modelSig, models).Label("Choose from provider models")
-					}).Description(fmt.Sprintf("Loaded from your provider's /models endpoint. Choosing one fills the Model field above."))
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
+			ui.Column().Style(
+				s.Width(s.Fill), s.MaxWidth(1040), s.Padding(14, 24, 28, 24),
+				s.Gap(24), s.MinWidth(0),
+			).Children(func() {
+				ui.Column().Style(s.Gap(4)).Children(func() {
+					ui.Text("Settings").Style(titleStyle)
+					ui.Text("Configure your AI provider, model defaults, and local package paths.").Style(leadStyle)
 				})
-				ui.Field("Custom plugins/mods", func() {
-					ui.Switch(allowGen, "Allow the AI to generate a new plugin or mod when nothing in the catalog fits")
-				}).Description("Generated code is always shown in the plan for your approval before it runs.")
-				ui.Field("Update packages folder", func() {
-					ui.TextInput(exportDir).Placeholder(a.exportDirDefault()).Label("Update packages folder")
-				}).Description("Where ZIP update packages are saved for hosts without API or SFTP access.")
-			})
-			ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				ui.Button(func() string {
-					if modelsBusy.Get() {
-						return "Loading models…"
-					}
-					return "Load models"
-				}).Disabled(func() bool { return modelsBusy.Get() }).OnClick(loadModels)
-				ui.Show(func() bool { return modelsBusy.Get() }, func() { ui.Spinner().Label("Loading models") })
-				ui.Show(func() bool { return modelsMsg.Get() != "" }, func() {
-					ui.Text(modelsMsg).Style(smallMuted, s.Grow(1), s.MinWidth(0))
-				})
-			})
-			ui.Row().Style(rowGap).Children(func() {
-				ui.PrimaryButton("Save settings").OnClick(func() {
-					next := Settings{
-						AIBaseURL:      strings.TrimSpace(baseURL.Peek()),
-						AIModel:        strings.TrimSpace(modelSig.Peek()),
-						AllowGenerated: allowGen.Peek(),
-						ExportDir:      strings.TrimSpace(exportDir.Peek()),
-					}
-					if err := a.saveSettings(next); err != nil {
-						status.Set("Could not save settings: " + err.Error())
-						return
-					}
-					var keyErr error
-					if k := strings.TrimSpace(keySig.Peek()); k != "" {
-						keyErr = a.secretSet(aiKeySecret, k)
-					}
-					a.updateAIStatus()
-					if keyErr != nil {
-						status.Set("Saved for this session, but the system keychain refused the key: " + keyErr.Error())
-					} else {
-						status.Set("Settings saved.")
-					}
-					ui.Current().Toast("Settings saved")
-				})
-				ui.Button(func() string {
-					if testing.Get() {
-						return "Testing…"
-					}
-					return "Test connection"
-				}).Disabled(func() bool { return testing.Get() }).OnClick(func() {
-					clearCtxBase := strings.TrimSpace(baseURL.Peek())
-					clearCtxModel := strings.TrimSpace(modelSig.Peek())
-					key := strings.TrimSpace(keySig.Peek())
-					if key == "" {
-						if v, err := a.secretGet(aiKeySecret); err == nil {
-							key = v
-						}
-					}
-					testing.Set(true)
-					status.Set("Testing connection…")
-					cl := agent.NewClient(agent.Config{BaseURL: clearCtxBase, Model: clearCtxModel, APIKey: key})
-					go func() {
-						ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-						defer cancel()
-						err := cl.TestConnection(ctx)
-						a.post(func() {
-							testing.Set(false)
-							if err != nil {
-								status.Set("Connection failed: " + err.Error())
-							} else {
-								status.Set("Connected successfully.")
-							}
+				ui.Row().Style(s.Width(s.Fill), s.Gap(24), s.Align(s.Start), s.MinWidth(0)).Children(func() {
+					ui.Column().Style(
+						launchCardStyle, s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(24), s.Gap(20),
+					).Children(func() {
+						ui.Row().Style(
+							s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Gap(16), s.Align(s.Start),
+							s.Padding(0, 0, 16, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
+						).Children(func() {
+							ui.Column().Style(s.Gap(4), s.MinWidth(0)).Children(func() {
+								ui.Text("AI provider").Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text))
+								ui.Text("Connect any OpenAI-compatible endpoint to plan worlds and configure plugins.").Style(mutedStyle)
+							})
+							ui.Row().Style(
+								s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Padding(4, 10),
+								s.Radius(999), s.Background(s.Palette.SurfaceHover),
+								s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shrink(0),
+							).Children(func() {
+								ui.Box().Style(
+									s.Width(8), s.Height(8), s.Radius(4), s.Shrink(0),
+									s.Dynamic(func() s.Attr {
+										if a.aiConfigured.Get() {
+											return s.Background(s.Palette.Accent)
+										}
+										return s.Background(s.Palette.TextMuted)
+									}),
+								)
+								ui.Text(func() string {
+									if a.aiConfigured.Get() {
+										return "Connected"
+									}
+									return "Not configured"
+								}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
+							})
 						})
-					}()
-				})
-				ui.Show(func() bool { return testing.Get() }, func() { ui.Spinner().Label("Testing connection") })
-				ui.Show(func() bool { return status.Get() != "" }, func() {
-					ui.Text(status).Style(mutedStyle)
+						ui.Form(func() {
+							ui.Field("Base URL", func() {
+								ui.TextInput(baseURL).Placeholder("https://api.openai.com/v1").OnChange(scheduleModels).Label("Base URL").Style(mintInputStyle)
+							}).Description("Include /v1 if your provider expects it.")
+							ui.Field("API key", func() {
+								ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+									ui.TextInput(keySig).Password(func() bool { return !showKey.Get() }).Placeholder("sk-…").OnChange(scheduleModels).Label("API key").Style(mintInputStyle, s.Grow(1), s.Basis(0))
+									ui.Button(func() string {
+										if showKey.Get() {
+											return "Hide"
+										}
+										return "Show"
+									}).Style(cardSecondaryButtonStyle, s.Padding(8, 12), s.Radius(12), s.FontSize(13)).OnClick(func() {
+										showKey.Update(func(b bool) bool { return !b })
+									})
+								})
+							}).Description("Stored locally on your machine. Used to authenticate requests and load models.")
+							ui.Field("Model", func() {
+								ui.TextInput(modelSig).Placeholder("e.g. gpt-4o-mini").Label("Model").Style(mintInputStyle)
+							}).Description("Type a model ID directly or pick one from the selector below.")
+							ui.Show(func() bool { return len(models.Get()) > 0 }, func() {
+								ui.Field("Choose from provider models", func() {
+									ui.Select(modelSig, models).Label("Choose from provider models").Style(mintInputStyle, s.Font("sans-serif"))
+								}).Description("Loaded from your provider's /models endpoint.")
+							})
+							ui.Field("Custom plugins/mods", func() {
+								ui.Row().Style(
+									s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(12),
+									s.Padding(10, 14), s.Radius(12), s.Background(s.Palette.SurfaceHover),
+									s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+								).Children(func() {
+									ui.Text("Allow the AI to generate a new plugin or mod when the catalog has no match").
+										Style(s.FontSize(13), s.LineHeight(1.35), s.TextColor(s.Palette.Text), s.Grow(1), s.MinWidth(0))
+									ui.Switch(allowGen, "").Label("Allow generated plugins/mods")
+								})
+							}).Description("Generated code is always shown in the plan for your approval before it runs.")
+							ui.Field("Update packages folder", func() {
+								ui.TextInput(exportDir).Placeholder(a.exportDirDefault()).Label("Update packages folder").Style(mintInputStyle)
+							}).Description("Directory for custom packages, datapacks, and ZIP exports.")
+						})
+						ui.Column().Style(
+							s.Width(s.Fill), s.Gap(12), s.Padding(16, 0, 0, 0),
+							s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border),
+						).Children(func() {
+							ui.Row().Style(s.Direction(s.Horizontal), s.Gap(12), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+								ui.Button(func() string {
+									if modelsBusy.Get() {
+										return "Loading models…"
+									}
+									return "Load models"
+								}).Style(cardSecondaryButtonStyle, s.Padding(6, 14), s.Radius(12), s.FontSize(13)).
+									Disabled(func() bool { return modelsBusy.Get() }).OnClick(loadModels)
+								ui.Show(func() bool { return modelsBusy.Get() }, func() { ui.Spinner().Label("Loading models") })
+								ui.Show(func() bool { return modelsMsg.Get() != "" }, func() {
+									ui.Text(modelsMsg).Style(smallMuted, s.Grow(1), s.MinWidth(0))
+								})
+							})
+							ui.Row().Style(s.Direction(s.Horizontal), s.Gap(12), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+								ui.Button("Save settings").Style(cardPrimaryButtonStyle, s.Padding(8, 16), s.Radius(12), s.FontSize(13)).OnClick(func() {
+									next := Settings{
+										AIBaseURL:      strings.TrimSpace(baseURL.Peek()),
+										AIModel:        strings.TrimSpace(modelSig.Peek()),
+										AllowGenerated: allowGen.Peek(),
+										ExportDir:      strings.TrimSpace(exportDir.Peek()),
+									}
+									if err := a.saveSettings(next); err != nil {
+										status.Set("Could not save settings: " + err.Error())
+										return
+									}
+									var keyErr error
+									if k := strings.TrimSpace(keySig.Peek()); k != "" {
+										keyErr = a.secretSet(aiKeySecret, k)
+									}
+									a.updateAIStatus()
+									if keyErr != nil {
+										status.Set("Saved for this session, but the system keychain refused the key: " + keyErr.Error())
+									} else {
+										status.Set("Settings saved.")
+									}
+									ui.Current().Toast("Settings saved")
+								})
+								ui.Button(func() string {
+									if testing.Get() {
+										return "Testing…"
+									}
+									return "Test connection"
+								}).Style(cardSecondaryButtonStyle, s.Padding(8, 16), s.Radius(12), s.FontSize(13)).
+									Disabled(func() bool { return testing.Get() }).OnClick(func() {
+									clearCtxBase := strings.TrimSpace(baseURL.Peek())
+									clearCtxModel := strings.TrimSpace(modelSig.Peek())
+									key := strings.TrimSpace(keySig.Peek())
+									if key == "" {
+										if v, err := a.secretGet(aiKeySecret); err == nil {
+											key = v
+										}
+									}
+									testing.Set(true)
+									status.Set("Testing connection…")
+									cl := agent.NewClient(agent.Config{BaseURL: clearCtxBase, Model: clearCtxModel, APIKey: key})
+									go func() {
+										ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+										defer cancel()
+										err := cl.TestConnection(ctx)
+										a.post(func() {
+											testing.Set(false)
+											if err != nil {
+												status.Set("Connection failed: " + err.Error())
+											} else {
+												status.Set("Connected successfully.")
+											}
+										})
+									}()
+								})
+								ui.Show(func() bool { return testing.Get() }, func() { ui.Spinner().Label("Testing connection") })
+								ui.Show(func() bool { return status.Get() != "" }, func() {
+									ui.Text(status).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.Accent))
+								})
+							})
+						})
+					})
+					ui.Column().Style(launchCardStyle, s.Width(320), s.MinWidth(0), s.Padding(24), s.Gap(16)).Children(func() {
+						ui.Row().Style(s.Direction(s.Horizontal), s.Gap(10), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+							ui.Box().Style(
+								s.Width(32), s.Height(32), s.Radius(12), s.Background(s.Palette.SurfaceHover),
+								s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+								s.Align(s.Center), s.Justify(s.Center), s.Shrink(0),
+							).Children(func() {
+								ui.Text("i").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent))
+							})
+							ui.Text("How CommandBlock works").Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.Grow(1), s.MinWidth(0))
+						})
+						for _, paragraph := range []string{
+							"Describe the Minecraft server you want in plain language. CommandBlock chooses the loader, version, plugins or mods, and server.properties.",
+							"Before any file is downloaded or written to disk, you review the full plan, config changes, and the Mojang EULA notice.",
+							"Once built, launch locally to play on localhost or configure external hosting from the server workspace.",
+						} {
+							ui.Text(paragraph).Style(s.FontSize(13), s.LineHeight(1.55), s.TextColor(s.Palette.Text))
+						}
+						ui.Column().Style(s.Width(s.Fill), s.Padding(12, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+							ui.Text("API keys and server files stay on your machine.").Style(s.FontSize(12), s.LineHeight(1.4), s.TextColor(s.Palette.TextMuted))
+						})
+					})
 				})
 			})
-		})
-		ui.Column().Style(cardStyle, s.Width(s.Fill)).Children(func() {
-			sectionHeading("How CommandBlock works", "")
-			ui.Text("1. You describe the server in the Chat tab. The AI looks up plugins on Modrinth and Hangar, compares compatibility, freshness, popularity and license, and chooses the best fit. If nothing matches your request it can generate a plugin or mod, which you approve first.").Style(bodyStyle)
-			ui.Text("2. The app downloads the server software and plugins, then the AI edits server.properties and plugin configs and compiles generated code. Heavy work is done by the app, not the model, to keep AI costs low. A test start verifies the server loads cleanly.").Style(bodyStyle)
-			ui.Text("3. Play on this computer, or connect a host. With a Calagopus panel or SFTP, Sync sends only changed files, restarts the server, checks startup, and rolls back automatically if it breaks. For other hosts, CommandBlock prepares a small ZIP and exact steps.").Style(bodyStyle)
-			ui.Text("Supported platforms: Paper (plugins), Fabric and NeoForge (mods). Minecraft Java Edition only.").Style(mutedStyle)
 		})
 	})
 }

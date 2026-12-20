@@ -141,31 +141,42 @@ func (a *App) serverView(r *ui.Route, id string) {
 	s.local = newLocalUI(a, id, s.tab)
 	s.hosting = newHostingUI(a, id)
 
-	ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0)).Children(func() {
-		ui.Row().Style(sty.Direction(sty.Horizontal), sty.Align(sty.Center), sty.Gap(10), sty.Padding(16, 22, 8, 22)).Children(func() {
-			ui.Button("← Servers").OnClick(func() { a.router.Push("/") })
-			ui.Text(s.name).Style(h2Style, sty.Grow(1), sty.MinWidth(0), sty.SingleLine(true))
-			ui.Badge(func() string { return loaderLabel(model.Loader(s.loader.Get())) }).Style(badgeStyle)
-			ui.Show(func() bool { return s.mcVersion.Get() != "" }, func() {
-				ui.Badge(s.mcVersion).Style(badgeStyle)
+	ui.Row().Style(
+		sty.Width(sty.Fill), sty.Height(sty.Fill), sty.Justify(sty.Center),
+		sty.Align(sty.Stretch), sty.MinWidth(0), sty.MinHeight(0),
+	).Children(func() {
+		ui.Column().Style(
+			sty.Width(sty.Fill), sty.MaxWidth(1040), sty.Height(sty.Fill),
+			sty.MinWidth(0), sty.MinHeight(0),
+		).Children(func() {
+			ui.Row().Style(sty.Direction(sty.Horizontal), sty.Align(sty.Center), sty.Gap(10), sty.Padding(6, 24, 8, 24)).Children(func() {
+				ui.Button("← Servers").Style(cardSecondaryButtonStyle).OnClick(func() { a.router.Push("/") })
+				ui.Text(s.name).Style(h2Style, sty.Grow(1), sty.MinWidth(0), sty.SingleLine(true))
+				ui.Badge(func() string { return loaderLabel(model.Loader(s.loader.Get())) }).Style(badgeStyle)
+				ui.Show(func() bool { return s.mcVersion.Get() != "" }, func() {
+					ui.Badge(s.mcVersion).Style(badgeStyle)
+				})
 			})
-		})
-		ui.Show(func() bool { return !a.aiConfigured.Get() }, func() {
-			ui.Row().Style(warnCardStyle, sty.Margin(0, 22, 8, 22)).Children(func() {
-				ui.Text("Connect your AI provider to use the AI agent.").Style(bodyStyle, sty.Grow(1))
-				ui.Button("Open settings").OnClick(func() { a.router.Push("/settings") })
+			ui.Show(func() bool { return !a.aiConfigured.Get() }, func() {
+				ui.Row().Style(
+					warnCardStyle, sty.Padding(12, 14), sty.Radius(12),
+					sty.Margin(0, 24, 8, 24), sty.Align(sty.Center), sty.Gap(12),
+				).Children(func() {
+					ui.Text("Connect your AI provider to use the AI agent.").Style(bodyStyle, sty.Grow(1), sty.MinWidth(0))
+					ui.Button("Open settings").Style(cardSecondaryButtonStyle).OnClick(func() { a.router.Push("/settings") })
+				})
 			})
-		})
-		ui.Box().Style(sty.Padding(0, 22, 0, 22)).Children(func() {
-			ui.Tabs(s.tab, "Chat & Plan", "Play here", "Hosting")
-		})
-		ui.Box().Style(sty.Grow(1), sty.Width(sty.Fill), sty.MinWidth(0), sty.MinHeight(0)).Children(func() {
-			ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 22, 18, 22)).
-				Hidden(func() bool { return s.tab.Get() != 0 }).Children(func() { s.chatPanel() })
-			ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 22, 18, 22)).
-				Hidden(func() bool { return s.tab.Get() != 1 }).Children(func() { s.local.view() })
-			ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 22, 18, 22)).
-				Hidden(func() bool { return s.tab.Get() != 2 }).Children(func() { s.hosting.view() })
+			ui.Box().Style(sty.Padding(0, 24, 0, 24)).Children(func() {
+				ui.Tabs(s.tab, "Chat & Plan", "Play here", "Hosting")
+			})
+			ui.Box().Style(sty.Grow(1), sty.Width(sty.Fill), sty.MinWidth(0), sty.MinHeight(0)).Children(func() {
+				ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 24, 18, 24)).
+					Hidden(func() bool { return s.tab.Get() != 0 }).Children(func() { s.chatPanel() })
+				ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 24, 18, 24)).
+					Hidden(func() bool { return s.tab.Get() != 1 }).Children(func() { s.local.view() })
+				ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 24, 18, 24)).
+					Hidden(func() bool { return s.tab.Get() != 2 }).Children(func() { s.hosting.view() })
+			})
 		})
 	})
 	s.askDialog()
