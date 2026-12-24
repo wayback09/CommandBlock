@@ -28,10 +28,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: Windows, os: windows-latest, platform: "windows/amd64,windows/arm64" }
-          - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
-          - { name: macOS, os: macos-latest, platform: "darwin/universal" }
+        # Releases leave macOS out until the app is signed and tried on a Mac.
+        include: >-
+          ${{ fromJSON(github.ref_type == 'tag'
+          && '[{"name":"Windows","os":"windows-latest","platform":"windows/amd64,windows/arm64"},{"name":"Linux","os":"ubuntu-latest","platform":"linux/amd64,linux/arm64"}]'
+          || '[{"name":"Windows","os":"windows-latest","platform":"windows/amd64,windows/arm64"},{"name":"Linux","os":"ubuntu-latest","platform":"linux/amd64,linux/arm64"},{"name":"macOS","os":"macos-latest","platform":"darwin/universal"}]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
