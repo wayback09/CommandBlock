@@ -605,6 +605,9 @@ button { font: inherit; color: inherit; }
   font-size: 12px;
 }
 
+.download-list { margin: 18px 0 14px; padding-left: 18px; display: grid; gap: 8px; color: var(--ink-soft); font-size: 14px; line-height: 1.6; }
+.download-list strong { color: var(--ink); }
+
 /* Reveal */
 .reveal { opacity: 0; transform: translateY(14px); transition: opacity 500ms ease, transform 500ms ease; }
 .reveal.is-visible { opacity: 1; transform: translateY(0); }

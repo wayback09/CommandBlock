@@ -25,7 +25,14 @@ Built with [MyGo](https://github.com/egoist/mygo) native UI in pure Go — no we
 - <img src="website/icons/key.svg" width="20" height="20" alt=""> **BYOK AI provider.** Any OpenAI-compatible chat API with tool calling. After pasting an API key, CommandBlock loads the provider's model list (with manual entry fallback). Each provider keeps its own key, stored in the OS credential store via `mygo.Secrets`.
 - <img src="website/icons/shield.svg" width="20" height="20" alt=""> **Delete and debug.** Deleted servers move to the system trash. Settings → Activity log opens a log of what the app did, without keys or passwords.
 
-## Requirements
+## Download
+
+Get the newest version from the [releases page](https://github.com/wayback09/CommandBlock/releases/latest).
+
+- **Windows:** `commandblock-setup-…-amd64.exe` for most PCs, or `arm64` for ARM PCs. It is not signed, so Windows may warn about an unknown publisher: choose **More info → Run anyway**.
+- **Linux:** `.deb` (Ubuntu 24.04, Debian 13 or newer), `.rpm` (Fedora) or `.tar.gz`.
+
+## Requirements to build it yourself
 
 - Go 1.27.3 or newer (the project pins the MyGo CLI as a Go tool).
 - Linux native UI needs GTK 4 and a Vulkan-capable driver. macOS and Windows use the system desktop stack.
