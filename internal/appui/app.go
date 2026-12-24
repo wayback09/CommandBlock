@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"dev.servebuilder.app/internal/applog"
 	"dev.servebuilder.app/internal/agent"
 	"dev.servebuilder.app/internal/catalog"
 	"dev.servebuilder.app/internal/deploy"
@@ -58,9 +60,20 @@ type App struct {
 	projects     *ui.Signal[[]model.ProjectMeta]
 	router       *ui.Router
 	win          *mygo.Window
+	closing      atomic.Bool
+	running      map[string]*serverUI // servers with an AI run in progress; UI thread only
 
 	localMu sync.Mutex
 	local   map[string]*localSession
+	runs    sync.WaitGroup // AI runs and builds, which may have a test server open
+	quit    context.Context
+	quitNow context.CancelFunc
+	held    map[string]int // servers in use by background work; see hold
+
+	deleteOpen *ui.Signal[bool]
+	deleting   *ui.Signal[*model.ProjectMeta]
+	deleteErr  *ui.Signal[string]
+	trash      func(path string) error
 }
 
 func New() (*App, error) {
@@ -72,7 +85,14 @@ func New() (*App, error) {
 	if err != nil || cacheRoot == "" {
 		cacheRoot = filepath.Join(root, "cache")
 	}
-	return NewApp(root, cacheRoot, hosting.MyGoSecrets{}), nil
+	if err := applog.Init(filepath.Join(root, "logs")); err != nil {
+		fmt.Fprintln(os.Stderr, "CommandBlock: no log file:", err)
+	}
+	applog.Info("app", "started", "os", runtime.GOOS+"/"+runtime.GOARCH, "go", runtime.Version(), "data", root)
+	a := NewApp(root, cacheRoot, hosting.MyGoSecrets{})
+	st := a.currentSettings()
+	applog.Info("app", "settings", "provider", st.AIBaseURL, "model", st.AIModel, "has_key", a.aiKey(st.AIBaseURL) != "", "servers", len(a.projects.Peek()))
+	return a, nil
 }
 
 func NewApp(root, cacheRoot string, secrets hosting.Secrets) *App {
@@ -106,6 +126,11 @@ func NewApp(root, cacheRoot string, secrets hosting.Secrets) *App {
 	}
 	a.settings = a.loadSettings()
 	a.reloadKeyCache()
+	a.quit, a.quitNow = context.WithCancel(context.Background())
+	a.deleteOpen = ui.NewSignal(false)
+	a.deleting = ui.NewSignal[*model.ProjectMeta](nil)
+	a.deleteErr = ui.NewSignal("")
+	a.trash = mygo.Shell.TrashItem
 	projects, _ := store.ListProjects()
 	a.projects = ui.NewSignalFunc(projects, nil)
 	a.aiConfigured.Set(a.aiReady())
@@ -118,10 +143,12 @@ func (a *App) View() {
 	c := ui.Current()
 	c.SetThemes(nordicMintLightTheme(), nordicMintDarkTheme())
 	ui.Watch(a.router.Path, func(p, _ string) {
+		applog.Info("ui", "opened "+p)
 		if p == "/" || strings.HasPrefix(p, "/server/") {
 			a.refreshProjects()
 		}
 	})
+	a.deleteDialog()
 	ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0),
 		s.Background(s.Palette.Background),
@@ -204,6 +231,9 @@ func (a *App) refreshProjects() {
 }
 
 func (a *App) post(fn func()) {
+	if a.closing.Load() {
+		return // the window is waiting for servers to stop
+	}
 	if a.win != nil {
 		a.win.Update(fn)
 		return
@@ -231,7 +261,9 @@ func (a *App) saveSettings(s Settings) error {
 	if err != nil {
 		return err
 	}
-	return workspace.WriteFileAtomic(filepath.Join(a.Root, "settings.json"), data, 0o644)
+	err = workspace.WriteFileAtomic(filepath.Join(a.Root, "settings.json"), data, 0o644)
+	applog.Result("app", "settings saved", err, "provider", s.AIBaseURL, "model", s.AIModel, "allow_generated", s.AllowGenerated)
+	return err
 }
 
 func (a *App) currentSettings() Settings {
@@ -250,6 +282,7 @@ func (a *App) reloadKeyCache() {
 	for _, k := range keys {
 		if v, err := a.Secrets.Get(k); err == nil && v != "" {
 			a.keyCache[k] = v
+			applog.Secret(v)
 		}
 	}
 }
@@ -270,6 +303,7 @@ func (a *App) secretGet(key string) (string, error) {
 			}
 			a.memSecrets[key] = v
 			a.secretMu.Unlock()
+			applog.Secret(v)
 			return v, nil
 		}
 	}
@@ -289,6 +323,8 @@ func (a *App) secretSet(key, value string) error {
 	if a.keyCache == nil {
 		a.keyCache = map[string]string{}
 	}
+	applog.Secret(value)
+	applog.Info("app", "secret changed", "name", key, "removed", value == "")
 	if value == "" {
 		delete(a.memSecrets, key)
 		delete(a.keyCache, key)
@@ -321,9 +357,7 @@ func (a *App) newRunner() (*agent.Runner, error) {
 		BaseURL: strings.TrimSpace(s.AIBaseURL),
 		Model:   strings.TrimSpace(s.AIModel),
 	}
-	if key, err := a.secretGet(aiKeySecret); err == nil {
-		cfg.APIKey = key
-	}
+	cfg.APIKey = a.aiKey(cfg.BaseURL)
 	client := agent.NewClient(cfg)
 	if err := client.Validate(); err != nil {
 		return nil, errors.New("Set up your AI provider in Settings first (" + err.Error() + ")")
@@ -463,8 +497,8 @@ func (a *App) homeHero(r *ui.Route) {
 			recipes := []struct {
 				name, tag, prompt string
 			}{
-				{"Cozy Vanilla+ SMP", "Paper 1.21.4", "A cozy vanilla-plus Paper 1.21.4 survival server for 20 friends with land claims and an economy shop"},
-				{"Modded Adventure Pack", "Fabric 1.21.4", "A modded adventure Fabric 1.21.4 server for 8 players with exploration and RPG mods"},
+				{"Cozy Vanilla+ SMP", "Paper 1.21.11", "A cozy vanilla-plus Paper 1.21.11 survival server for 20 friends with land claims and an economy shop"},
+				{"Modded Adventure Pack", "Fabric 1.21.11", "A modded adventure Fabric 1.21.11 server for 8 players with exploration and RPG mods"},
 			}
 			ui.Column().Style(s.Gap(8)).Children(func() {
 				for _, rec := range recipes {
@@ -533,6 +567,7 @@ func (a *App) projectCard(p model.ProjectMeta) {
 			ui.Text(meta).Style(monoMeta)
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Shrink(0)).Children(func() {
+			ui.Button("Delete").Label("Delete "+p.Name).Style(cardDangerButtonStyle).OnClick(func() { a.askDelete(p.ID) })
 			ui.Button("Chat").Style(cardSecondaryButtonStyle).OnClick(func() { a.router.Push("/server/" + p.ID + "?tab=0") })
 			ui.Button("Open").Style(cardPrimaryButtonStyle).OnClick(func() { a.router.Push("/server/" + p.ID) })
 		})
@@ -553,18 +588,11 @@ func shortAgo(t time.Time) string {
 	}
 }
 
-func (a *App) newProject() {
-	meta, err := a.Store.CreateProject("New Server")
-	if err != nil {
-		ui.Current().Toast("Could not create server: " + err.Error())
-		return
-	}
-	a.refreshProjects()
-	a.router.Push("/server/" + meta.ID)
-}
+func (a *App) newProject() { a.newProjectWithPrompt("") }
 
 func (a *App) newProjectWithPrompt(prompt string) {
-	meta, err := a.Store.CreateProject("New Server")
+	applog.Info("ui", "new server", "prompt", prompt)
+	meta, err := a.Store.CreateProject(a.newServerName())
 	if err != nil {
 		ui.Current().Toast("Could not create server: " + err.Error())
 		return
@@ -601,11 +629,7 @@ func (a *App) settingsView(r *ui.Route) {
 	cur := a.currentSettings()
 	baseURL := ui.NewSignal(cur.AIBaseURL)
 	modelSig := ui.NewSignal(cur.AIModel)
-	curKey := ""
-	if key, err := a.secretGet(aiKeySecret); err == nil {
-		curKey = key
-	}
-	keySig := ui.NewSignal(curKey)
+	keySig := ui.NewSignal(a.aiKey(cur.AIBaseURL))
 	showKey := ui.NewSignal(false)
 	allowGen := ui.NewSignal(cur.AllowGenerated)
 	exportDir := ui.NewSignal(cur.ExportDir)
@@ -614,6 +638,9 @@ func (a *App) settingsView(r *ui.Route) {
 	models := ui.NewSignalFunc([]string(nil), nil)
 	modelsBusy := ui.NewSignal(false)
 	modelsMsg := ui.NewSignal("")
+
+	logText("settings", status)
+	logText("settings", modelsMsg)
 
 	c := ui.Current()
 	var modelsCancel context.CancelFunc
@@ -630,7 +657,7 @@ func (a *App) settingsView(r *ui.Route) {
 			modelsMsg.Set("Enter the Base URL first.")
 			return
 		}
-		if key == "" {
+		if key == "" && !isLocalURL(base) {
 			modelsMsg.Set("Paste your API key first to load models.")
 			return
 		}
@@ -638,7 +665,7 @@ func (a *App) settingsView(r *ui.Route) {
 			modelsCancel()
 		}
 		mySeq := modelSeq.Add(1)
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 		modelsCancel = cancel
 		modelsBusy.Set(true)
 		modelsMsg.Set("Loading models…")
@@ -653,7 +680,7 @@ func (a *App) settingsView(r *ui.Route) {
 				}
 				modelsBusy.Set(false)
 				if err != nil {
-					modelsMsg.Set("Could not list models: " + err.Error() + " You can still type a model name manually.")
+					modelsMsg.Set("Could not list models. " + agent.FriendlyError(err))
 					return
 				}
 				models.Set(list)
@@ -675,10 +702,23 @@ func (a *App) settingsView(r *ui.Route) {
 		}
 		pendingTimer = c.After(500*time.Millisecond, func() {
 			pendingTimer = nil
-			if strings.TrimSpace(keySig.Peek()) != "" && strings.TrimSpace(baseURL.Peek()) != "" {
+			if base := strings.TrimSpace(baseURL.Peek()); base != "" && (strings.TrimSpace(keySig.Peek()) != "" || isLocalURL(base)) {
 				loadModels()
 			}
 		})
+	}
+	// Each provider keeps its own key; a model name from one means nothing to another.
+	useProvider := func(base string) {
+		if sameProvider(base, baseURL.Peek()) {
+			return
+		}
+		baseURL.Set(base)
+		keySig.Set(a.aiKey(base))
+		modelSig.Set("")
+		models.Set(nil)
+		status.Set("")
+		modelsMsg.Set("Paste your API key for this provider to load its models.")
+		scheduleModels()
 	}
 	ui.Watch(func() string {
 		if strings.TrimSpace(keySig.Get()) == "" || strings.TrimSpace(baseURL.Get()) == "" {
@@ -729,16 +769,29 @@ func (a *App) settingsView(r *ui.Route) {
 								)
 								ui.Text(func() string {
 									if a.aiConfigured.Get() {
-										return "Connected"
+										return "Configured"
 									}
 									return "Not configured"
 								}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 							})
 						})
 						ui.Form(func() {
+							ui.Field("Provider", func() {
+								ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Wrap(true), s.MinWidth(0)).Children(func() {
+									for _, p := range aiProviders {
+										ui.Button(p.name).Style(cardSecondaryButtonStyle, s.Padding(6, 12), s.Radius(12), s.FontSize(13),
+											s.Dynamic(func() s.Attr {
+												if sameProvider(baseURL.Get(), p.baseURL) {
+													return s.BorderColor(s.Palette.Accent)
+												}
+												return s.BorderColor(s.Palette.Border)
+											})).OnClick(func() { useProvider(p.baseURL) })
+									}
+								})
+							}).Description("Pick one to fill in its address. Your key is remembered separately for each provider.")
 							ui.Field("Base URL", func() {
 								ui.TextInput(baseURL).Placeholder("https://api.openai.com/v1").OnChange(scheduleModels).Label("Base URL").Style(mintInputStyle)
-							}).Description("Include /v1 if your provider expects it.")
+							}).Description("Filled in by the buttons above. Change it only for another OpenAI-compatible provider.")
 							ui.Field("API key", func() {
 								ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 									ui.TextInput(keySig).Password(func() bool { return !showKey.Get() }).Placeholder("sk-…").OnChange(scheduleModels).Label("API key").Style(mintInputStyle, s.Grow(1), s.Basis(0))
@@ -774,6 +827,18 @@ func (a *App) settingsView(r *ui.Route) {
 							ui.Field("Update packages folder", func() {
 								ui.TextInput(exportDir).Placeholder(a.exportDirDefault()).Label("Update packages folder").Style(mintInputStyle)
 							}).Description("Directory for custom packages, datapacks, and ZIP exports.")
+							ui.Field("Activity log", func() {
+								ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.MinWidth(0)).Children(func() {
+									ui.Button("Open log").Style(cardSecondaryButtonStyle, s.Padding(6, 12), s.Radius(12), s.FontSize(13)).OnClick(func() {
+										if err := mygo.Shell.OpenPath(applog.Path()); err != nil {
+											c.Toast("Could not open the log: " + err.Error())
+										}
+									})
+									ui.Button("Show in folder").Style(cardSecondaryButtonStyle, s.Padding(6, 12), s.Radius(12), s.FontSize(13)).OnClick(func() {
+										mygo.Shell.ShowItemInFolder(applog.Path())
+									})
+								})
+							}).Description("Everything the app does, kept only on this computer. API keys and passwords are left out, but chats and server output are included, so check it before sharing.")
 						})
 						ui.Column().Style(
 							s.Width(s.Fill), s.Gap(12), s.Padding(16, 0, 0, 0),
@@ -806,7 +871,7 @@ func (a *App) settingsView(r *ui.Route) {
 									}
 									var keyErr error
 									if k := strings.TrimSpace(keySig.Peek()); k != "" {
-										keyErr = a.secretSet(aiKeySecret, k)
+										keyErr = a.secretSet(aiKeyName(next.AIBaseURL), k)
 									}
 									a.updateAIStatus()
 									if keyErr != nil {
@@ -827,21 +892,19 @@ func (a *App) settingsView(r *ui.Route) {
 									clearCtxModel := strings.TrimSpace(modelSig.Peek())
 									key := strings.TrimSpace(keySig.Peek())
 									if key == "" {
-										if v, err := a.secretGet(aiKeySecret); err == nil {
-											key = v
-										}
+										key = a.aiKey(clearCtxBase)
 									}
 									testing.Set(true)
 									status.Set("Testing connection…")
 									cl := agent.NewClient(agent.Config{BaseURL: clearCtxBase, Model: clearCtxModel, APIKey: key})
 									go func() {
-										ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+										ctx, cancel := context.WithTimeout(context.Background(), 95*time.Second)
 										defer cancel()
 										err := cl.TestConnection(ctx)
 										a.post(func() {
 											testing.Set(false)
 											if err != nil {
-												status.Set("Connection failed: " + err.Error())
+												status.Set("Connection failed. " + agent.FriendlyError(err))
 											} else {
 												status.Set("Connected successfully.")
 											}

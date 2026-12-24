@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"dev.servebuilder.app/internal/applog"
 	"dev.servebuilder.app/internal/catalog"
 	"dev.servebuilder.app/internal/generator"
 	"dev.servebuilder.app/internal/model"
@@ -27,6 +28,7 @@ type Event struct {
 	Phase    string
 	Text     string
 	Activity *model.Activity
+	Step     *Step
 	Plan     *model.Plan
 	Usage    *Usage
 	Tokens   int
@@ -73,9 +75,8 @@ func (r *Runner) activity(projectID, phase, msg string, emit EmitFunc) {
 	if msg == "" {
 		return
 	}
-	if len(msg) > 400 {
-		msg = msg[:400] + "…"
-	}
+	msg = cutText(msg, 400)
+	applog.Info(phase, msg, "server", projectID)
 	act := model.Activity{Time: time.Now().UTC(), Phase: phase, Kind: "agent", Message: msg}
 	if r.Store != nil && projectID != "" {
 		_ = r.Store.AppendActivity(projectID, act)
@@ -86,6 +87,7 @@ func (r *Runner) activity(projectID, phase, msg string, emit EmitFunc) {
 }
 
 func emitStatus(emit EmitFunc, phase, text string) {
+	applog.Status(phase, text)
 	if emit != nil {
 		emit(Event{Kind: "status", Phase: phase, Text: text})
 	}
@@ -322,6 +324,7 @@ type session struct {
 	eulaAccepted  bool
 	lastCheck     *server.CheckReport
 	usage         Usage
+	steps         *stepper
 }
 
 func (s *session) addActivity(msg string) {
@@ -405,6 +408,20 @@ func (s *session) toolLoop(messages []Message, tools []Tool, maxIter int) (strin
 }
 
 func (s *session) execTool(name, rawArgs string) (string, error) {
+	start := time.Now()
+	applog.Info("tool", name, "args", rawArgs)
+	done := s.steps.tool(name, rawArgs)
+	result, err := s.runTool(name, rawArgs)
+	done(result, err)
+	if err == nil && strings.HasPrefix(result, "Error: ") {
+		applog.Error("tool", name+" refused", "took", time.Since(start), "result", result)
+	} else {
+		applog.Result("tool", name+" done", err, "took", time.Since(start), "result", result)
+	}
+	return result, err
+}
+
+func (s *session) runTool(name, rawArgs string) (string, error) {
 	switch name {
 	case "ask_user":
 		return s.toolAskUser(rawArgs)

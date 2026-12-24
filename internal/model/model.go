@@ -61,6 +61,11 @@ func (s Source) Valid() bool {
 	return s == SourceModrinth || s == SourceHangar || s == SourceGenerated
 }
 
+// Retired reports a saved download that points at PaperMC's v2 API, which was shut down.
+func (s ServerSoftware) Retired() bool {
+	return strings.Contains(s.URL, "api.papermc.io/v2")
+}
+
 type ServerSpec struct {
 	Name        string   `json:"name"`
 	MCVersion   string   `json:"mc_version"`

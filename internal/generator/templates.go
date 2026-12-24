@@ -116,12 +116,8 @@ dependencies {
     compileOnly 'io.papermc.paper:paper-api:{{API_VERSION}}'
 }
 
-java {
-    sourceCompatibility = JavaVersion.VERSION_1_{{JAVA_SHORT}}
-    targetCompatibility = JavaVersion.VERSION_1_{{JAVA_SHORT}}
-}
-
 tasks.withType(JavaCompile).configureEach {
+    options.release = {{JAVA}}
     options.encoding = 'UTF-8'
 }
 
@@ -132,7 +128,7 @@ jar {
 `
 
 var fabricBuildGradle = `plugins {
-    id 'fabric-loom' version '{{LOOM}}'
+    id '{{LOOM_ID}}' version '{{LOOM}}'
 }
 
 version = '1.0.0'
@@ -148,16 +144,11 @@ repositories {
 
 dependencies {
     minecraft "com.mojang:minecraft:{{MC}}"
-    mappings loom.officialMojangMappings()
-    modImplementation "net.fabricmc:fabric-loader:{{LOADER}}"
-}
-
-java {
-    sourceCompatibility = JavaVersion.VERSION_1_{{JAVA_SHORT}}
-    targetCompatibility = JavaVersion.VERSION_1_{{JAVA_SHORT}}
+{{MAPPINGS}}    {{MOD_IMPL}} "net.fabricmc:fabric-loader:{{LOADER}}"
 }
 
 tasks.withType(JavaCompile).configureEach {
+    options.release = {{JAVA}}
     options.encoding = 'UTF-8'
 }
 `
@@ -215,7 +206,7 @@ rootProject.name = '{{SLUG}}'
 
 var neoforgeBuildGradle = `plugins {
     id 'java-library'
-    id 'net.neoforged.gradle.userdev' version '{{MDK}}'
+    id 'net.neoforged.moddev' version '{{MDK}}'
 }
 
 version = '1.0.0'
@@ -227,12 +218,8 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of({{JAVA}})
 
-repositories {
-    mavenCentral()
-}
-
-dependencies {
-    implementation 'net.neoforged:neoforge:{{NEOFORGE}}'
+neoForge {
+    version = '{{NEOFORGE}}'
 }
 
 tasks.withType(JavaCompile).configureEach {

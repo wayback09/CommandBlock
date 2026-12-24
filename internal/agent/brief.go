@@ -16,7 +16,7 @@ type BriefResult struct {
 	Reply    string           `json:"reply"`
 }
 
-func (r *Runner) Brief(ctx context.Context, projectID string, history []model.ChatMessage, emit EmitFunc, ask AskFunc) (BriefResult, error) {
+func (r *Runner) Brief(ctx context.Context, projectID string, history []model.ChatMessage, emit EmitFunc, ask AskFunc) (_ BriefResult, err error) {
 	if err := r.Client.Validate(); err != nil {
 		return BriefResult{}, err
 	}
@@ -36,6 +36,9 @@ func (r *Runner) Brief(ctx context.Context, projectID string, history []model.Ch
 		spec:          existingSpec,
 		allowGenerated: r.AllowGenerated,
 	}
+	s.steps = newStepper(emit, PhaseBrief)
+	s.steps.next("Understanding your request")
+	defer func() { s.steps.finish(err) }()
 	sysPrompt := briefPrompt(projectName)
 	if existingSpec.MCVersion != "" && existingSpec.Loader.Valid() {
 		sysPrompt += "\n\nCurrent saved server preferences (ServerSpec):\n" + specJSON(existingSpec) + "\nIf the user asks to change, add to, or remove something, call submit_spec with the COMPLETE updated preferences, preserving existing values that were not mentioned. Keep loader/Minecraft version unless the user explicitly changes them."
@@ -120,6 +123,20 @@ func (s *session) toolSubmitSpec(rawArgs string) (string, error) {
 	var spec model.ServerSpec
 	if err := unmarshalArgs(rawArgs, &spec); err != nil {
 		return "Error: " + err.Error(), nil
+	}
+	// An omitted switch must not silently become "off": online_mode=false would let
+	// anyone join under any name.
+	var given struct {
+		PvP        *bool `json:"pvp"`
+		OnlineMode *bool `json:"online_mode"`
+	}
+	_ = unmarshalArgs(rawArgs, &given)
+	known := s.spec.MCVersion != ""
+	if given.PvP == nil {
+		spec.PvP = !known || s.spec.PvP
+	}
+	if given.OnlineMode == nil {
+		spec.OnlineMode = !known || s.spec.OnlineMode
 	}
 	spec.Name = strings.TrimSpace(spec.Name)
 	spec.MCVersion = strings.TrimSpace(spec.MCVersion)

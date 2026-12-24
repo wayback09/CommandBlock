@@ -4,12 +4,15 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"dev.servebuilder.app/internal/applog"
 	"dev.servebuilder.app/internal/model"
 	"dev.servebuilder.app/internal/server"
 )
@@ -21,6 +24,7 @@ type localSession struct {
 	status *ui.Signal[server.ServerStatus]
 	lines  *ui.Signal[[]string]
 	errMsg *ui.Signal[string]
+	redraw atomic.Bool
 }
 
 func (a *App) localSessionFor(id string) *localSession {
@@ -38,7 +42,13 @@ func (a *App) localSessionFor(id string) *localSession {
 	}
 	s.runner = server.NewRunner(
 		func(line string) {
-			a.post(func() { s.lines.Set(s.runner.Lines(300)) })
+			// Startup prints hundreds of lines; redraw at most ten times a second.
+			if s.redraw.CompareAndSwap(false, true) {
+				time.AfterFunc(100*time.Millisecond, func() {
+					s.redraw.Store(false)
+					a.post(func() { s.lines.Set(s.runner.Lines(300)) })
+				})
+			}
 		},
 		func(st server.ServerStatus) {
 			a.post(func() {
@@ -53,6 +63,10 @@ func (a *App) localSessionFor(id string) *localSession {
 	return s
 }
 
+// stopTimeout is how long a server may take to save its worlds before it is killed.
+const stopTimeout = 60 * time.Second
+
+// Shutdown stops running servers properly, so no world progress is lost.
 func (a *App) Shutdown() {
 	a.localMu.Lock()
 	sessions := make([]*localSession, 0, len(a.local))
@@ -60,11 +74,32 @@ func (a *App) Shutdown() {
 		sessions = append(sessions, s)
 	}
 	a.localMu.Unlock()
+	a.closing.Store(true)
+	applog.Info("app", "closing", "sessions", len(sessions))
+	a.quitNow() // a build may have its own test server running
+	var wg sync.WaitGroup
 	for _, s := range sessions {
-		if s.runner != nil {
-			s.runner.Kill()
+		if s.runner == nil {
+			continue
 		}
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
+			defer cancel()
+			_ = s.runner.Stop(ctx)
+		})
 	}
+	wg.Wait()
+	ended := make(chan struct{})
+	go func() {
+		a.runs.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(stopTimeout):
+		applog.Error("app", "a build did not stop in time")
+	}
+	applog.Info("app", "closed")
 }
 
 type localUI struct {
@@ -77,7 +112,9 @@ type localUI struct {
 	launching *ui.Signal[bool]
 	stopping  *ui.Signal[bool]
 	progress  *ui.Signal[string]
+	frac      *ui.Signal[float64] // of the Java download, negative when unknown
 	cmd       *ui.Signal[string]
+	rev       *ui.Signal[int] // bumped when a build finishes
 }
 
 func newLocalUI(a *App, id string, tab *ui.Signal[int]) *localUI {
@@ -91,11 +128,23 @@ func newLocalUI(a *App, id string, tab *ui.Signal[int]) *localUI {
 		launching: ui.NewSignal(false),
 		stopping:  ui.NewSignal(false),
 		progress:  ui.NewSignal(""),
+		frac:      ui.NewSignal(-1.0),
 		cmd:       ui.NewSignal(""),
+		rev:       ui.NewSignal(0),
 	}
 }
 
 func (l *localUI) view() {
+	logText("ui", l.session.errMsg)
+	logText("ui", l.progress)
+	ui.Dynamic(func() {
+		l.rev.Get()
+		l.panel()
+	})
+	l.eulaDialog()
+}
+
+func (l *localUI) panel() {
 	var sw model.SoftwareState
 	swErr := l.a.Store.ReadStateJSON(l.id, "software.json", &sw)
 	if swErr != nil {
@@ -108,7 +157,6 @@ func (l *localUI) view() {
 				}
 			})
 		})
-		l.eulaDialog()
 		return
 	}
 	spec, _ := l.a.Store.LoadSpec(l.id)
@@ -170,8 +218,9 @@ func (l *localUI) view() {
 						return "Preparing the Java runtime…"
 					}).Style(mutedStyle)
 				})
+				ui.ProgressBar(l.frac).Style(s.Width(s.Fill)).Label("Start progress")
 			})
-			ui.Show(func() bool { return st.Get().LastError != "" }, func() {
+			ui.Show(func() bool { stt := st.Get(); return stt.LastError != "" && !stt.Ready }, func() {
 				ui.Text(func() string { return "• " + st.Get().LastError }).Style(bodyStyle, s.TextColor(s.Palette.Danger))
 			})
 			ui.Show(func() bool { return l.session.errMsg.Get() != "" }, func() {
@@ -219,12 +268,15 @@ func (l *localUI) view() {
 			})
 		})
 	})
-	l.eulaDialog()
 }
 
 func (l *localUI) start() {
 	st := l.session.status.Peek()
 	if st.Running || l.launching.Peek() {
+		return
+	}
+	if l.a.running[l.id] != nil {
+		l.session.errMsg.Set("The AI is still working on this server. Wait for it to finish, or stop it in Chat & Plan.")
 		return
 	}
 	if !server.EulaAccepted(l.a.Store, l.id) {
@@ -235,9 +287,11 @@ func (l *localUI) start() {
 }
 
 func (l *localUI) launch() {
+	applog.Info("ui", "start server pressed", "server", l.id)
 	l.session.errMsg.Set("")
 	l.launching.Set(true)
 	l.progress.Set("Checking the Java runtime…")
+	l.frac.Set(-1)
 	spec, err := l.a.Store.LoadSpec(l.id)
 	if err != nil {
 		l.launching.Set(false)
@@ -256,11 +310,16 @@ func (l *localUI) launch() {
 		sw.JavaMajor = server.JavaMajorFor(sw.MCVersion)
 	}
 	ws := l.a.Store.WorkspaceDir(l.id)
+	release := l.a.hold(l.id)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer release()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()
-		jr, err := l.a.Runtime.EnsureJava(ctx, sw.JavaMajor, func(msg string) {
-			l.a.post(func() { l.progress.Set(msg) })
+		jr, err := l.a.Runtime.EnsureJava(ctx, sw.JavaMajor, func(p server.Progress) {
+			l.a.post(func() {
+				l.progress.Set(p.Message)
+				l.frac.Set(p.Fraction())
+			})
 		})
 		if err != nil {
 			l.a.post(func() {
@@ -285,10 +344,11 @@ func (l *localUI) stop() {
 	if l.stopping.Peek() {
 		return
 	}
+	applog.Info("ui", "stop server pressed", "server", l.id)
 	l.stopping.Set(true)
 	l.session.errMsg.Set("")
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
 		err := l.session.runner.Stop(ctx)
 		cancel()
 		if err != nil {
@@ -309,6 +369,7 @@ func (l *localUI) sendCommand() {
 	if text == "" {
 		return
 	}
+	applog.Info("ui", "console command", "server", l.id, "command", text)
 	if err := l.session.runner.Send(text); err != nil {
 		l.session.errMsg.Set("Could not send command: " + err.Error())
 		return

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"dev.servebuilder.app/internal/model"
+	"dev.servebuilder.app/internal/netx"
 )
 
 type Hangar struct {
@@ -22,7 +23,7 @@ type Hangar struct {
 
 func NewHangar(client *http.Client) *Hangar {
 	if client == nil {
-		client = &http.Client{Timeout: 25 * time.Second}
+		client = netx.Client(25 * time.Second)
 	}
 	return &Hangar{BaseURL: "https://hangar.papermc.io/api/v1", Client: client}
 }
@@ -38,7 +39,7 @@ func (h *Hangar) get(ctx context.Context, path string, q url.Values, dst any) er
 	}
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "application/json")
-	resp, err := h.Client.Do(req)
+	resp, err := netx.Get(h.Client, req)
 	if err != nil {
 		return err
 	}

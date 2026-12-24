@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,22 +22,25 @@ func TestPaperResolveAndInstall(t *testing.T) {
 	sum := sha256.Sum256(jarData)
 	sumHex := hex.EncodeToString(sum[:])
 	mux := http.NewServeMux()
-	mux.HandleFunc("/projects/paper", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"versions": []string{"1.20.4", "1.21.1", "1.21.4"}})
-	})
-	mux.HandleFunc("/projects/paper/versions/1.21.4", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"builds": []int{1, 42}})
-	})
-	mux.HandleFunc("/projects/paper/versions/1.21.4/builds/42", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"downloads": map[string]any{
-			"application": map[string]any{"name": "paper-1.21.4-42.jar", "sha256": sumHex},
-		}})
-	})
-	mux.HandleFunc("/projects/paper/versions/1.21.4/builds/42/downloads/paper-1.21.4-42.jar", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(jarData)
-	})
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
+	build := func(id int, channel string) map[string]any {
+		return map[string]any{"id": id, "channel": channel, "downloads": map[string]any{"server:default": map[string]any{
+			"name": "paper.jar", "url": fmt.Sprintf("%s/dl/paper-%d.jar", ts.URL, id), "checksums": map[string]string{"sha256": sumHex},
+		}}}
+	}
+	mux.HandleFunc("/projects/paper", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"versions": map[string][]string{
+			"26.4": {"26.4.1", "26.4-rc-2"}, "1.21": {"1.21.4", "1.21.1"}, "1.20": {"1.20.4"},
+		}})
+	})
+	mux.HandleFunc("/projects/paper/versions/26.4.1/builds", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]any{build(9, "BETA"), build(8, "ALPHA")})
+	})
+	mux.HandleFunc("/projects/paper/versions/1.21.4/builds", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]any{build(43, "ALPHA"), build(42, "STABLE"), build(1, "STABLE")})
+	})
+	mux.HandleFunc("/dl/", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(jarData) })
 
 	rt := NewRuntime(t.TempDir(), ts.Client())
 	mgr := NewManager(rt, ts.Client())
@@ -47,8 +51,12 @@ func TestPaperResolveAndInstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve paper latest: %v", err)
 	}
-	if sw.MCVersion != "1.21.4" || sw.Build != "42" || sw.JavaMajor != 21 || sw.Checksum != sumHex || !strings.HasSuffix(sw.URL, "paper-1.21.4-42.jar") {
+	if sw.MCVersion != "1.21.4" || sw.Build != "42" || sw.JavaMajor != 21 || sw.Checksum != sumHex || !strings.HasSuffix(sw.URL, "/dl/paper-42.jar") {
 		t.Fatalf("resolved paper = %+v", sw)
+	}
+	newest, err := mgr.ResolveSoftware(ctx, model.LoaderPaper, "26.4.1", "")
+	if err != nil || newest.Build != "9" || newest.JavaMajor != 25 {
+		t.Fatalf("resolved paper 26.4.1 = %+v err=%v", newest, err)
 	}
 	swSpecific, err := mgr.ResolveSoftware(ctx, model.LoaderPaper, "1.20.4", "")
 	if err == nil {

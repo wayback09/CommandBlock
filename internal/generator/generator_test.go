@@ -49,7 +49,7 @@ func TestScaffoldTemplatesAndIdempotency(t *testing.T) {
 		}
 		return string(data)
 	}
-	if !strings.Contains(read("build.gradle"), "io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT") || !strings.Contains(read("build.gradle"), "VERSION_1_21") {
+	if !strings.Contains(read("build.gradle"), "io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT") || !strings.Contains(read("build.gradle"), "options.release = 21") {
 		t.Fatalf("paper build.gradle = %s", read("build.gradle"))
 	}
 	if !strings.Contains(read("src/main/resources/plugin.yml"), "main: dev.commandblock.generated.KitToolsPlugin") || !strings.Contains(read("src/main/resources/plugin.yml"), "name: 'Kit Tools'") {
@@ -113,7 +113,7 @@ func TestScaffoldTemplatesAndIdempotency(t *testing.T) {
 	if !strings.Contains(string(nmods), `modId="forge-shop"`) || !strings.Contains(string(nmods), `versionRange="[21.1,)"`) {
 		t.Fatalf("neoforge.mods.toml = %s", nmods)
 	}
-	if !strings.Contains(string(nbuild), `net.neoforged:neoforge:21.1.180`) || !strings.Contains(string(nbuild), `id 'net.neoforged.gradle.userdev'`) {
+	if !strings.Contains(string(nbuild), `version = '21.1.180'`) || !strings.Contains(string(nbuild), `id 'net.neoforged.moddev'`) {
 		t.Fatalf("neoforge build.gradle = %s", nbuild)
 	}
 }

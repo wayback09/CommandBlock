@@ -119,6 +119,12 @@ var (
 		s.Radius(8), s.Padding(6, 12), s.FontSize(13), s.FontWeight(s.Semibold),
 		s.Hover(s.Background(s.Palette.AccentHover)), s.Pressed(s.Background(s.Palette.AccentPressed)),
 	)
+	cardDangerButtonStyle = s.Of(
+		s.Background(s.Transparent), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Radius(8), s.Padding(6, 12), s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.Danger),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.Danger)),
+	)
+	dangerButtonStyle = s.Of(cardDangerButtonStyle, s.BorderColor(s.Palette.Danger), s.FontWeight(s.Semibold))
 	cardSecondaryButtonStyle = s.Of(
 		s.Background(s.Transparent), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Radius(8), s.Padding(6, 12), s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text),

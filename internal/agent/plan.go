@@ -14,7 +14,7 @@ import (
 	"dev.servebuilder.app/internal/workspace"
 )
 
-func (r *Runner) Plan(ctx context.Context, projectID string, spec model.ServerSpec, request string, existing *model.Plan, emit EmitFunc, ask AskFunc) (*model.Plan, error) {
+func (r *Runner) Plan(ctx context.Context, projectID string, spec model.ServerSpec, request string, existing *model.Plan, emit EmitFunc, ask AskFunc) (_ *model.Plan, err error) {
 	if err := r.Client.Validate(); err != nil {
 		return nil, err
 	}
@@ -49,6 +49,9 @@ func (r *Runner) Plan(ctx context.Context, projectID string, spec model.ServerSp
 	if s.request == "" {
 		s.request = spec.Notes
 	}
+	s.steps = newStepper(emit, PhasePlan)
+	s.steps.next("Finding plugins and making a plan")
+	defer func() { s.steps.finish(err) }()
 	messages := []Message{
 		{Role: "system", Content: planPrompt(spec, s.request, existing, r.AllowGenerated)},
 		{Role: "user", Content: "Build the plan now: search the catalogs, weigh the candidates, then call propose_plan. Use concise reasons."},
@@ -81,10 +84,7 @@ type catalogOut struct {
 
 func trimText(s string, n int) string {
 	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
-	if len(s) > n {
-		s = s[:n] + "…"
-	}
-	return s
+	return cutText(s, n)
 }
 
 func (s *session) toolSearchCatalog(rawArgs string) (string, error) {
@@ -234,7 +234,7 @@ func (s *session) toolProposePlan(rawArgs string) (string, error) {
 			if err := catalog.ValidatePlanItem(it, s.spec.Loader); err != nil {
 				return "Error: " + err.Error(), nil
 			}
-			key := string(it.Source) + ":" + it.ProjectID + ":" + it.VersionID
+			key := string(it.Source) + ":" + it.ProjectID // two versions of one plugin cannot coexist
 			if seen[key] {
 				continue
 			}
@@ -348,7 +348,8 @@ func (s *session) toolProposePlan(rawArgs string) (string, error) {
 		s.existing.ServerSoftware.Loader == s.spec.Loader &&
 		s.existing.ServerSoftware.MCVersion == s.spec.MCVersion &&
 		s.existing.ServerSoftware.URL != "" &&
-		s.existing.ServerSoftware.JavaMajor != 0
+		s.existing.ServerSoftware.JavaMajor != 0 &&
+		!s.existing.ServerSoftware.Retired()
 	if reuse {
 		sw = s.existing.ServerSoftware
 	} else if s.r.Server != nil {

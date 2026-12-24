@@ -3,6 +3,7 @@ package agent
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"dev.servebuilder.app/internal/applog"
+	"dev.servebuilder.app/internal/netx"
 )
 
 type Config struct {
@@ -41,6 +45,9 @@ type ToolCall struct {
 	ID       string           `json:"id"`
 	Type     string           `json:"type"`
 	Function ToolCallFunction `json:"function"`
+	// ExtraContent carries provider data that must be sent back unchanged, such
+	// as Gemini's thought signatures.
+	ExtraContent json.RawMessage `json:"extra_content,omitempty"`
 }
 
 type Message struct {
@@ -57,31 +64,27 @@ type Usage struct {
 	TotalTokens      int `json:"total_tokens"`
 }
 
-type StatusError struct {
-	Code int
-	Body string
-}
-
-func (e *StatusError) Error() string {
-	body := strings.TrimSpace(e.Body)
-	if len(body) > 500 {
-		body = body[:500]
-	}
-	if body == "" {
-		return fmt.Sprintf("AI provider returned HTTP %d", e.Code)
-	}
-	return fmt.Sprintf("AI provider returned HTTP %d: %s", e.Code, body)
-}
-
 type Client struct {
 	Config Config
 	HTTP   *http.Client
+	// OnStatus, when set, is told what a chat request is currently waiting for.
+	OnStatus func(string)
+	// OnThinking, when set, receives the reasoning some models share before they answer.
+	OnThinking func(string)
+}
+
+func (c *Client) status(text string) {
+	applog.Status("ai", text)
+	if c.OnStatus != nil {
+		c.OnStatus(text)
+	}
 }
 
 func NewClient(cfg Config) *Client {
+	applog.Secret(cfg.APIKey)
 	return &Client{
 		Config: cfg,
-		HTTP:   &http.Client{Timeout: 0},
+		HTTP:   netx.Client(0),
 	}
 }
 
@@ -133,6 +136,23 @@ func isLikelyChatModel(id string) bool {
 // chat model IDs it offers. Non-chat models (embeddings, speech, images) are
 // omitted; any model can still be typed manually in the selector.
 func (c *Client) ListModels(ctx context.Context) ([]string, error) {
+	var lastErr error
+	for attempt := 0; attempt < listModelsAttempts; attempt++ {
+		actx, cancel := context.WithTimeout(ctx, listModelsTimeout)
+		list, err := c.listModelsOnce(actx)
+		cancel()
+		if err == nil {
+			return list, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil || !isTransientNetError(err) {
+			break
+		}
+	}
+	return nil, explainNetError(lastErr)
+}
+
+func (c *Client) listModelsOnce(ctx context.Context) ([]string, error) {
 	if strings.TrimSpace(c.Config.BaseURL) == "" {
 		return nil, errors.New("AI provider base URL is not set")
 	}
@@ -148,7 +168,7 @@ func (c *Client) ListModels(ctx context.Context) ([]string, error) {
 	}
 	httpClient := c.HTTP
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 0}
+		httpClient = netx.Client(0)
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
@@ -157,7 +177,7 @@ func (c *Client) ListModels(ctx context.Context) ([]string, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, &StatusError{Code: resp.StatusCode, Body: string(data)}
+		return nil, newStatusError(resp, data)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
@@ -245,8 +265,10 @@ type chatResponse struct {
 type streamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content   string `json:"content"`
-			ToolCalls []struct {
+			Content          string `json:"content"`
+			Reasoning        string `json:"reasoning"`
+			ReasoningContent string `json:"reasoning_content"`
+			ToolCalls        []struct {
 				Index    int    `json:"index"`
 				ID       string `json:"id"`
 				Type     string `json:"type"`
@@ -254,6 +276,7 @@ type streamChunk struct {
 					Name      string `json:"name"`
 					Arguments string `json:"arguments"`
 				} `json:"function"`
+				ExtraContent json.RawMessage `json:"extra_content"`
 			} `json:"tool_calls"`
 		} `json:"delta"`
 		FinishReason *string `json:"finish_reason"`
@@ -285,27 +308,94 @@ func decodeProviderError(raw json.RawMessage) string {
 func (c *Client) Chat(ctx context.Context, messages []Message, tools []Tool, onDelta func(string)) (Message, Usage, error) {
 	var usage Usage
 	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
-		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return Message{}, usage, ctx.Err()
-			case <-time.After(time.Duration(attempt) * time.Second):
+	// Once text has been shown, a retry would repeat it.
+	streamed := false
+	track := func(delta string) {
+		streamed = true
+		if onDelta != nil {
+			onDelta(delta)
+		}
+	}
+	defer c.status("")
+	var offlineSince time.Time
+	for attempt := 0; attempt < chatAttempts; attempt++ {
+		if netx.Offline(lastErr) {
+			// Mobile and weak Wi-Fi connections often come back within minutes.
+			c.status("No internet connection. Waiting for it to come back…")
+			if netx.Wait(ctx, offlineRetry) != nil {
+				return Message{}, usage, explainNetError(lastErr)
+			}
+		} else if attempt == 0 {
+			c.status("Waiting for the AI to reply…")
+		} else {
+			c.status(fmt.Sprintf("%s Retrying (try %d of %d)…", retryReason(lastErr), attempt+1, chatAttempts))
+			if netx.Wait(ctx, retryDelay(lastErr, attempt)) != nil {
+				return Message{}, usage, explainNetError(lastErr)
 			}
 		}
-		msg, u, err := c.chatOnce(ctx, messages, tools, onDelta)
+		start := time.Now()
+		applog.Info("ai", "request", "model", c.Config.Model, "messages", len(messages), "tools", len(tools), "try", attempt+1)
+		msg, u, err := c.chatOnce(ctx, messages, tools, track)
 		usage = u
+		applog.Result("ai", "reply", err, "took", time.Since(start), "tokens", u.TotalTokens, "tool_calls", len(msg.ToolCalls), "text", msg.Content)
 		if err == nil {
 			return msg, usage, nil
 		}
 		lastErr = err
+		if netx.Offline(err) && ctx.Err() == nil && !streamed {
+			if offlineSince.IsZero() {
+				offlineSince = time.Now()
+			}
+			if time.Since(offlineSince) < offlineLimit {
+				attempt-- // being offline is not a failed try
+				continue
+			}
+			return Message{}, usage, fmt.Errorf("your internet connection did not come back within %d minutes. Your work is saved, so check the connection and try again: %w", int(offlineLimit.Minutes()), err)
+		}
+		offlineSince = time.Time{}
 		var se *StatusError
-		if errors.As(err, &se) && (se.Code == 429 || se.Code >= 500) {
+		if errors.As(err, &se) && se.retryable() {
 			continue
 		}
-		return Message{}, usage, err
+		if ctx.Err() == nil && !streamed && isTransientNetError(err) {
+			continue
+		}
+		return Message{}, usage, explainNetError(err)
 	}
-	return Message{}, usage, lastErr
+	return Message{}, usage, explainNetError(lastErr)
+}
+
+// preparingText names the action the AI is writing. Only the first piece of an
+// action carries its name, so later ones keep the text that is showing.
+func preparingText(tool, showing string) string {
+	switch tool {
+	case "":
+		if strings.HasPrefix(showing, "The AI is preparing") {
+			return showing
+		}
+	case "propose_plan":
+		return "The AI is preparing your plan…"
+	case "write_file":
+		return "The AI is preparing a file…"
+	case "edit_file":
+		return "The AI is preparing an edit…"
+	case "search_catalog":
+		return "The AI is preparing a plugin search…"
+	case "ask_user":
+		return "The AI is preparing a question…"
+	}
+	return "The AI is preparing the next step…"
+}
+
+func retryReason(err error) string {
+	var se *StatusError
+	if errors.As(err, &se) {
+		if se.Code == http.StatusTooManyRequests {
+			return "The provider's rate limit was reached."
+		}
+		return fmt.Sprintf("The provider had a problem (HTTP %d).", se.Code)
+	}
+	return "The connection dropped."
 }
 
 func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []Tool, onDelta func(string)) (Message, Usage, error) {
@@ -335,7 +425,7 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []Tool,
 	}
 	httpClient := c.HTTP
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 0}
+		httpClient = netx.Client(0)
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
@@ -344,7 +434,7 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []Tool,
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return Message{}, usage, &StatusError{Code: resp.StatusCode, Body: string(data)}
+		return Message{}, usage, newStatusError(resp, data)
 	}
 	ct := strings.ToLower(resp.Header.Get("Content-Type"))
 	if !strings.Contains(ct, "text/event-stream") {
@@ -382,8 +472,17 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []Tool,
 	type tcAcc struct {
 		id, name string
 		args     strings.Builder
+		extra    json.RawMessage
 	}
-	calls := map[int]*tcAcc{}
+	var calls []*tcAcc
+	current := map[int]*tcAcc{} // the call each stream index is filling
+	stage := ""
+	setStage := func(text string) {
+		if text != stage {
+			stage = text
+			c.status(text)
+		}
+	}
 	for {
 		line, rerr := br.ReadString('\n')
 		if len(line) > 0 {
@@ -406,6 +505,17 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []Tool,
 					}
 					if len(ch.Choices) > 0 {
 						d := ch.Choices[0].Delta
+						switch {
+						case len(d.ToolCalls) > 0:
+							setStage(preparingText(d.ToolCalls[0].Function.Name, stage))
+						case d.Content != "":
+							setStage("The AI is writing…")
+						case d.Reasoning != "" || d.ReasoningContent != "":
+							setStage("The AI is thinking…")
+						}
+						if thought := cmp.Or(d.Reasoning, d.ReasoningContent); thought != "" && c.OnThinking != nil {
+							c.OnThinking(thought)
+						}
 						if d.Content != "" {
 							content.WriteString(d.Content)
 							if onDelta != nil {
@@ -413,10 +523,15 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []Tool,
 							}
 						}
 						for _, td := range d.ToolCalls {
-							acc := calls[td.Index]
-							if acc == nil {
+							acc := current[td.Index]
+							// Some providers give every parallel call index 0; a new id means a new call.
+							if acc == nil || (td.ID != "" && acc.id != "" && td.ID != acc.id) {
 								acc = &tcAcc{}
-								calls[td.Index] = acc
+								current[td.Index] = acc
+								calls = append(calls, acc)
+							}
+							if len(td.ExtraContent) > 0 && string(td.ExtraContent) != "null" {
+								acc.extra = td.ExtraContent
 							}
 							if td.ID != "" {
 								acc.id = td.ID
@@ -440,13 +555,7 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []Tool,
 		}
 	}
 	msg := Message{Role: "assistant", Content: content.String()}
-	indices := make([]int, 0, len(calls))
-	for idx := range calls {
-		indices = append(indices, idx)
-	}
-	sort.Ints(indices)
-	for _, idx := range indices {
-		acc := calls[idx]
+	for idx, acc := range calls {
 		id := acc.id
 		if id == "" {
 			id = fmt.Sprintf("call_%d_%d", time.Now().UnixNano(), idx)
@@ -458,6 +567,7 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []Tool,
 				Name:      acc.name,
 				Arguments: acc.args.String(),
 			},
+			ExtraContent: acc.extra,
 		})
 	}
 	return msg, usage, nil
@@ -467,7 +577,7 @@ func (c *Client) TestConnection(ctx context.Context) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	tctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	tctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	msg, _, err := c.Chat(tctx, []Message{{Role: "user", Content: "Reply with the single word OK."}}, nil, nil)
 	if err != nil {

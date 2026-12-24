@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"dev.servebuilder.app/internal/applog"
 	"dev.servebuilder.app/internal/model"
 	"dev.servebuilder.app/internal/server"
 	"dev.servebuilder.app/internal/workspace"
@@ -35,7 +36,7 @@ func (e *BuildVerifyError) Error() string {
 	return "server test start failed"
 }
 
-func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, emit EmitFunc, ask AskFunc) error {
+func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, emit EmitFunc, ask AskFunc) (err error) {
 	if err := r.Client.Validate(); err != nil {
 		return err
 	}
@@ -63,7 +64,34 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 		eulaAccepted:   server.EulaAccepted(r.Store, projectID),
 	}
 
-	if plan.ServerSoftware.URL == "" {
+	const (
+		stageJava  = "Get Java ready"
+		stageTest  = "First test start"
+		stageSetUp = "AI sets up the server"
+		stageCheck = "Final check"
+	)
+	stageSoftware := "Install " + spec.Loader.Label() + " " + spec.MCVersion
+	stagePlugins := fmt.Sprintf("Install %d plugins and mods", len(plan.Installs))
+	if len(plan.Installs) == 1 {
+		stagePlugins = "Install " + plan.Installs[0].Name
+	}
+	stages := []string{stageSoftware}
+	if len(plan.Installs) > 0 {
+		stages = append(stages, stagePlugins)
+	}
+	stages = append(stages, stageJava)
+	if s.eulaAccepted {
+		stages = append(stages, stageTest)
+	}
+	stages = append(stages, stageSetUp)
+	if s.eulaAccepted {
+		stages = append(stages, stageCheck)
+	}
+	s.steps = newStepper(emit, PhaseBuild, stages...)
+	s.steps.next(stageSoftware)
+	defer func() { s.steps.finish(err) }()
+
+	if plan.ServerSoftware.URL == "" || plan.ServerSoftware.Retired() {
 		emitStatus(emit, PhaseBuild, "Resolving "+spec.Loader.Label()+" "+spec.MCVersion)
 		resolved, err := r.Server.ResolveSoftware(ctx, spec.Loader, spec.MCVersion, plan.ServerSoftware.LoaderVersion)
 		if err != nil {
@@ -98,8 +126,9 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 		}
 	}
 	var lastProgress time.Time
+	number, count := 0, 0 // which file of how many
 	emitProgress := func(p server.Progress) {
-		if p.Stage == "download" && p.Total > 0 && p.Done < p.Total && time.Since(lastProgress) < 600*time.Millisecond {
+		if p.Total > 0 && p.Done < p.Total && time.Since(lastProgress) < 600*time.Millisecond {
 			return
 		}
 		lastProgress = time.Now()
@@ -107,7 +136,9 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 		if msg == "" {
 			msg = p.Stage
 		}
-		emitStatus(emit, PhaseBuild, msg)
+		applog.Status(PhaseBuild, msg)
+		p.Message = msg
+		s.steps.download(p, number, count)
 	}
 	if needInstall {
 		emitStatus(emit, PhaseBuild, "Installing "+plan.ServerSoftware.Loader.Label()+" "+plan.ServerSoftware.MCVersion)
@@ -119,14 +150,27 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 	} else {
 		emitStatus(emit, PhaseBuild, plan.ServerSoftware.Loader.Label()+" "+plan.ServerSoftware.MCVersion+" already installed")
 	}
+	if err := server.FetchVanilla(ctx, r.Server.Client, r.Store.WorkspaceDir(projectID), swState.LaunchFile, emitProgress); err != nil {
+		return fmt.Errorf("download Minecraft: %w", err)
+	}
 	s.swState = swState
 	if s.swState.JavaMajor == 0 {
 		s.swState.JavaMajor = server.JavaMajorFor(spec.MCVersion)
 	}
 
-	emitStatus(emit, PhaseBuild, "Installing requested plugins/mods")
 	if len(plan.Installs) > 0 {
-		installed, err := server.InstallPlanItems(ctx, r.Server.Client, r.Store, projectID, plan, emitProgress)
+		s.steps.next(stagePlugins)
+		emitStatus(emit, PhaseBuild, "Installing requested plugins/mods")
+		count = len(plan.Installs)
+		current := ""
+		installed, err := server.InstallPlanItems(ctx, r.Server.Client, r.Store, projectID, plan, func(p server.Progress) {
+			if p.Path != current {
+				current = p.Path
+				number++
+			}
+			emitProgress(p)
+		})
+		number, count = 0, 0
 		if err != nil {
 			return fmt.Errorf("install plugins/mods: %w", err)
 		}
@@ -135,10 +179,21 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 		}
 	}
 
+	removed, err := server.PruneManagedJars(r.Store, projectID, plan)
+	if err != nil {
+		return fmt.Errorf("remove plugins/mods that left the plan: %w", err)
+	}
+	if len(removed) > 0 {
+		s.addActivity("Removed jars no longer in the plan: " + strings.Join(removed, ", "))
+	}
+
+	s.steps.next(stageJava)
 	emitStatus(emit, PhaseBuild, "Preparing Java "+strconv.Itoa(s.swState.JavaMajor))
-	jr, err := r.Runtime.EnsureJava(ctx, s.swState.JavaMajor, func(msg string) {
-		emitStatus(emit, PhaseBuild, msg)
-	})
+	ensureJava := r.Runtime.EnsureJava
+	if len(plan.Generated) > 0 {
+		ensureJava = r.Runtime.EnsureJDK // compiling needs the full kit, so fetch only that
+	}
+	jr, err := ensureJava(ctx, s.swState.JavaMajor, emitProgress)
 	if err != nil {
 		return err
 	}
@@ -163,7 +218,10 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 	}
 
 	var dry *server.CheckReport
-	if s.eulaAccepted {
+	if saved := s.savedFirstStart(); s.eulaAccepted && saved != nil {
+		dry = saved // an earlier build of this plan got this far
+	} else if s.eulaAccepted {
+		s.steps.next(stageTest)
 		emitStatus(emit, PhaseBuild, "Test-starting the server to generate default configs")
 		rep, cerr := s.runCheck(0)
 		if cerr != nil {
@@ -177,6 +235,7 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 			}
 		}
 		dry = &rep
+		s.saveFirstStart(rep)
 	} else {
 		s.addActivity("Minecraft EULA not accepted yet — skipping the default-config test start")
 	}
@@ -186,6 +245,7 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 		{Role: "user", Content: "Configure the server workspace now, write and compile any generated items, then call finish_phase with a short summary."},
 	}
 	tools := buildTools()
+	s.steps.next(stageSetUp)
 	s.done = false
 	s.summary = ""
 	if _, err := s.toolLoop(messages, tools, r.maxIter()); err != nil {
@@ -199,6 +259,7 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 	}
 
 	if s.eulaAccepted {
+		s.steps.next(stageCheck)
 		emitStatus(emit, PhaseBuild, "Checking that the server starts cleanly")
 		report, cerr := s.runCheck(0)
 		if cerr != nil {
@@ -210,6 +271,7 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 			}
 		}
 		for attempt := 0; attempt < 2 && (!report.Ready || len(report.Errors) > 0); attempt++ {
+			s.steps.next("Fix startup problems")
 			emitStatus(emit, PhaseBuild, fmt.Sprintf("Fixing startup problems (attempt %d)", attempt+1))
 			s.done = false
 			s.summary = ""
@@ -235,7 +297,10 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 				report.Errors = append(report.Errors, cerr.Error())
 			}
 		}
-		if s.eulaAccepted && (!report.Ready || len(report.Errors) > 0) {
+		if s.eulaAccepted && report.Ready && len(report.Errors) > 0 {
+			s.addActivity(fmt.Sprintf("The server starts, but still logs %d error line(s). First: %s", len(report.Errors), trimText(report.Errors[0], 200)))
+		}
+		if s.eulaAccepted && !report.Ready {
 			summary := "Server verification needs more work"
 			if len(report.Errors) > 0 {
 				summary += ": " + report.Errors[0]
@@ -264,6 +329,38 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 	return nil
 }
 
+const firstStartFile = "first-start.json"
+
+type firstStart struct {
+	Key    string             `json:"key"`
+	Report server.CheckReport `json:"report"`
+}
+
+// firstStartKey changes whenever the software or the plugins do.
+func (s *session) firstStartKey() string {
+	parts := []string{s.plan.ServerSoftware.URL, s.swState.LoaderVersion}
+	for _, it := range s.plan.Installs {
+		parts = append(parts, it.DownloadURL)
+	}
+	return strings.Join(parts, "\n")
+}
+
+// savedFirstStart returns the report of a successful first start of the same
+// setup, so trying a failed build again does not repeat that slow step.
+func (s *session) savedFirstStart() *server.CheckReport {
+	var saved firstStart
+	if s.r.Store.ReadStateJSON(s.projectID, firstStartFile, &saved) != nil || !saved.Report.Ready || saved.Key != s.firstStartKey() {
+		return nil
+	}
+	return &saved.Report
+}
+
+func (s *session) saveFirstStart(rep server.CheckReport) {
+	if rep.Ready {
+		_ = s.r.Store.WriteStateJSON(s.projectID, firstStartFile, firstStart{Key: s.firstStartKey(), Report: rep})
+	}
+}
+
 func buildTools() []Tool {
 	return []Tool{
 		askUserTool(),
@@ -287,7 +384,7 @@ func (s *session) runCheck(timeout time.Duration) (server.CheckReport, error) {
 		if s.r.CheckTimeout > 0 {
 			timeout = s.r.CheckTimeout
 		} else if s.spec.Loader == model.LoaderPaper {
-			timeout = 2 * time.Minute
+			timeout = 3 * time.Minute
 		} else {
 			timeout = 5 * time.Minute
 		}
@@ -299,7 +396,7 @@ func (s *session) runCheck(timeout time.Duration) (server.CheckReport, error) {
 		}
 		s.javaPath = jr.JavaPath
 	}
-	report, err := server.RunCheck(s.ctx, s.r.Store.WorkspaceDir(s.projectID), s.javaPath, s.swState, s.spec.MemoryMB, timeout)
+	report, err := server.RunCheck(s.ctx, s.r.Store.WorkspaceDir(s.projectID), s.javaPath, s.swState, s.spec.MemoryMB, timeout, s.steps.consoleLine)
 	if err != nil {
 		if errors.Is(err, server.ErrEulaRequired) {
 			s.eulaAccepted = false
@@ -748,7 +845,9 @@ func (s *session) toolBuildGenerated(rawArgs string) (string, error) {
 		return "Error: the plugin generator is not configured", nil
 	}
 	emitStatus(s.emit, s.phase, "Compiling generated item "+slug)
-	res, err := s.r.Generator.BuildAndInstall(s.ctx, s.r.Store, s.projectID, slug)
+	builder := *s.r.Generator // shared by every server, so report through a copy
+	builder.Emit = func(p server.Progress) { s.steps.download(p, 0, 0) }
+	res, err := builder.BuildAndInstall(s.ctx, s.r.Store, s.projectID, slug)
 	out := map[string]any{}
 	if err != nil {
 		if s.ctx.Err() != nil {

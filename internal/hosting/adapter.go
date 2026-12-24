@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"dev.servebuilder.app/internal/model"
+	"dev.servebuilder.app/internal/netx"
 )
 
 var ErrUnsupported = errors.New("this host connection does not support that operation")
@@ -86,7 +87,7 @@ type AdapterOptions struct {
 func NewAdapter(target model.HostTarget, sec Secrets, opts AdapterOptions) (Adapter, error) {
 	client := opts.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 0}
+		client = netx.Client(0)
 	}
 	switch target.Kind {
 	case model.HostCalagopus:

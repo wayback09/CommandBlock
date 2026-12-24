@@ -230,21 +230,17 @@ func fakePaperAPI(t *testing.T) (*httptest.Server, string) {
 	sum := sha256.Sum256(jar)
 	sumHex := hex.EncodeToString(sum[:])
 	mux := http.NewServeMux()
+	ts := httptest.NewServer(mux)
 	mux.HandleFunc("/projects/paper", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"versions": []string{"1.21.4", "1.21.1"}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"versions": map[string][]string{"1.21": {"1.21.4", "1.21.1"}}})
 	})
-	mux.HandleFunc("/projects/paper/versions/1.21.4", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"builds": []int{42}})
+	mux.HandleFunc("/projects/paper/versions/1.21.4/builds", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]any{map[string]any{"id": 42, "channel": "STABLE", "downloads": map[string]any{
+			"server:default": map[string]any{"name": "paper.jar", "url": ts.URL + "/paper.jar", "checksums": map[string]string{"sha256": sumHex}},
+		}}})
 	})
-	mux.HandleFunc("/projects/paper/versions/1.21.4/builds/42", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"downloads": map[string]any{
-			"application": map[string]any{"name": "paper.jar", "sha256": sumHex},
-		}})
-	})
-	mux.HandleFunc("/projects/paper/versions/1.21.4/builds/42/downloads/paper.jar", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(jar)
-	})
-	return httptest.NewServer(mux), sumHex
+	mux.HandleFunc("/paper.jar", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(jar) })
+	return ts, sumHex
 }
 
 func fakeCatalog(t *testing.T) *catalog.Service {

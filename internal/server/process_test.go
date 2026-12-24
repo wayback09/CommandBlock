@@ -44,7 +44,7 @@ while read line; do
   fi
 done
 `)
-	report, err := RunCheck(ctx, dir, good, sw, 512, 5*time.Second)
+	report, err := RunCheck(ctx, dir, good, sw, 512, 5*time.Second, nil)
 	if err != nil {
 		t.Fatalf("RunCheck good: %v", err)
 	}
@@ -61,7 +61,7 @@ echo "[INFO] Starting minecraft server version 1.21.4"
 echo "ERROR could not load plugin BrokenPlugin"
 exit 1
 `)
-	report, err = RunCheck(ctx, dir, bad, sw, 512, 5*time.Second)
+	report, err = RunCheck(ctx, dir, bad, sw, 512, 5*time.Second, nil)
 	if err != nil {
 		t.Fatalf("RunCheck bad: %v", err)
 	}
@@ -77,7 +77,7 @@ exit 1
 
 	// EULA must not be auto-accepted.
 	noEulaDir := t.TempDir()
-	if _, err := RunCheck(ctx, noEulaDir, good, sw, 512, 2*time.Second); !errors.Is(err, ErrEulaRequired) {
+	if _, err := RunCheck(ctx, noEulaDir, good, sw, 512, 2*time.Second, nil); !errors.Is(err, ErrEulaRequired) {
 		t.Fatalf("RunCheck without EULA = %v, want ErrEulaRequired", err)
 	}
 }
@@ -97,8 +97,10 @@ sleep 30
 `)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	defer func(old time.Duration) { timeoutGrace = old }(timeoutGrace)
+	timeoutGrace = time.Second
 	start := time.Now()
-	report, err := RunCheck(ctx, dir, slow, sw, 512, 400*time.Millisecond)
+	report, err := RunCheck(ctx, dir, slow, sw, 512, 400*time.Millisecond, nil)
 	if err != nil {
 		t.Fatalf("RunCheck timeout: %v", err)
 	}

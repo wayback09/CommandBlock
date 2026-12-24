@@ -14,6 +14,7 @@ import (
 	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"dev.servebuilder.app/internal/applog"
 	"dev.servebuilder.app/internal/agent"
 	"dev.servebuilder.app/internal/model"
 	"dev.servebuilder.app/internal/server"
@@ -51,7 +52,6 @@ type serverUI struct {
 	input     *ui.Signal[string]
 	step      *ui.Signal[string]
 	busy      *ui.Signal[bool]
-	progress  *ui.Signal[string]
 	errMsg    *ui.Signal[string]
 	plan      *ui.Signal[*model.Plan]
 	activities *ui.Signal[[]model.Activity]
@@ -63,6 +63,15 @@ type serverUI struct {
 
 	eulaAgree *ui.Signal[bool]
 	cancelRun context.CancelFunc
+
+	aiStatus  *ui.Signal[string]
+	elapsed   *ui.Signal[int]
+	stopping  *ui.Signal[bool]
+	runSeq    int
+	scrollEnd func()
+	steps     *ui.Signal[[]*stepRow]
+	thinking  *ui.Signal[string]
+	thoughts  thoughts
 
 	local   *localUI
 	hosting *hostingUI
@@ -127,16 +136,25 @@ func (a *App) serverView(r *ui.Route, id string) {
 		input:      ui.NewSignal(prefill),
 		step:       ui.NewSignal(initialStep),
 		busy:       ui.NewSignal(false),
-		progress:   ui.NewSignal(""),
 		errMsg:     ui.NewSignal(""),
 		plan:       ui.NewSignal(plan),
 		activities: ui.NewSignalFunc(acts, nil),
 		askOpen:    ui.NewSignal(false),
 		askState:   ui.NewSignal[*pendingAsk](nil),
 		eulaAgree:  ui.NewSignal(false),
+		aiStatus:   ui.NewSignal(""),
+		elapsed:    ui.NewSignal(0),
+		stopping:   ui.NewSignal(false),
+		steps:      ui.NewSignalFunc([]*stepRow{}, nil),
+		thinking:   ui.NewSignal(""),
 	}
 	for i := range s.qText {
 		s.qText[i] = ui.NewSignal("")
+	}
+	// Coming back while the AI is still working: show that run, not a blank page.
+	if live := a.running[id]; live != nil {
+		live.r, live.c, live.tab = r, s.c, s.tab
+		s = live
 	}
 	s.local = newLocalUI(a, id, s.tab)
 	s.hosting = newHostingUI(a, id)
@@ -156,6 +174,7 @@ func (a *App) serverView(r *ui.Route, id string) {
 				ui.Show(func() bool { return s.mcVersion.Get() != "" }, func() {
 					ui.Badge(s.mcVersion).Style(badgeStyle)
 				})
+				ui.Button("Delete").Label("Delete this server").Style(cardDangerButtonStyle).OnClick(func() { a.askDelete(id) })
 			})
 			ui.Show(func() bool { return !a.aiConfigured.Get() }, func() {
 				ui.Row().Style(
@@ -179,6 +198,7 @@ func (a *App) serverView(r *ui.Route, id string) {
 			})
 		})
 	})
+	logText("ui", s.errMsg)
 	s.askDialog()
 	if spec.Name == "" && meta.Name != "" {
 		spec.Name = meta.Name
@@ -188,7 +208,9 @@ func (a *App) serverView(r *ui.Route, id string) {
 
 func (s *serverUI) chatPanel() {
 	ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.Gap(10), sty.MinWidth(0), sty.MinHeight(0)).Children(func() {
-		ui.ScrollView().Style(sty.Grow(1), sty.Padding(4), sty.Gap(14), sty.MinWidth(0), sty.MinHeight(0)).Children(func() {
+		scroll := ui.ScrollView()
+		s.scrollEnd = func() { scroll.ScrollTo(0, 1e6) }
+		scroll.Style(sty.Grow(1), sty.Padding(4), sty.Gap(14), sty.MinWidth(0), sty.MinHeight(0)).Children(func() {
 			ui.Show(func() bool { return s.step.Get() == "review" && s.plan.Get() != nil }, func() {
 				s.reviewCard()
 			})
@@ -216,7 +238,14 @@ func (s *serverUI) chatPanel() {
 					})
 				})
 			})
-			ui.Show(func() bool { return len(s.activities.Get()) > 0 }, func() {
+			// In the chat, or after a run that failed, the steps follow the messages.
+			ui.Show(func() bool {
+				st := s.step.Get()
+				return st != "planning" && st != "building" && len(s.steps.Get()) > 0 && (s.busy.Get() || s.stepFailed())
+			}, func() {
+				ui.Column().Style(cardStyle, sty.Width(sty.Fill), sty.MinWidth(0)).Children(func() { s.stepsView() })
+			})
+			ui.Show(func() bool { return len(s.activities.Get()) > 0 && !s.busy.Get() }, func() {
 				ui.Column().Style(sty.Gap(4), sty.Width(sty.Fill), sty.MinWidth(0), sty.Padding(10, 12), sty.Background(sty.Palette.Background), sty.Radius(8), sty.BorderWidth(1), sty.BorderColor(sty.Palette.Border)).Children(func() {
 					ui.Text("AI & build activity").Style(smallMuted, sty.FontWeight(sty.Semibold))
 					ui.For(s.activities, func(act model.Activity) string {
@@ -236,6 +265,7 @@ func (s *serverUI) chatPanel() {
 				ui.Button("Dismiss").OnClick(func() { s.errMsg.Set("") })
 			})
 		})
+		s.runStatusRow()
 		ui.Row().Style(sty.Direction(sty.Horizontal), sty.Align(sty.End), sty.Gap(8), sty.MinWidth(0)).Children(func() {
 			ui.TextArea(s.input).Placeholder("Describe your server or ask for a change…").Label("Message").
 				Style(sty.Grow(1), sty.MinWidth(0), sty.Height(70))
@@ -411,28 +441,31 @@ func specSummaryLine(sp model.ServerSpec) string {
 }
 
 func (s *serverUI) progressCard() {
-	ui.Column().Style(cardStyle, sty.Width(sty.Fill), sty.MinWidth(0)).Children(func() {
+	ui.Column().Style(cardStyle, sty.Width(sty.Fill), sty.MinWidth(0), sty.Gap(14)).Children(func() {
 		ui.Row().Style(rowGap).Children(func() {
-			ui.Spinner().Label("Working")
 			ui.Column().Style(sty.Grow(1), sty.MinWidth(0)).Children(func() {
 				ui.Text(func() string {
 					if s.step.Get() == "planning" {
-						return "Planning the server"
+						return "Planning your server"
 					}
-					return "Building the server"
+					return "Building your server"
 				}).Style(h3Style)
-				ui.Show(func() bool { return s.progress.Get() != "" }, func() {
-					ui.Text(s.progress).Style(mutedStyle)
+				ui.Show(func() bool { _, _, total := s.runProgress(); return total > 2 }, func() {
+					ui.Text(func() string {
+						_, number, total := s.runProgress()
+						return fmt.Sprintf("Step %d of %d", number, total)
+					}).Style(mutedStyle)
 				})
 			})
-			ui.Button("Stop").OnClick(func() {
-				if s.cancelRun != nil {
-					s.cancelRun()
-					s.progress.Set("Stopping…")
-				}
+			ui.Button("Stop").Disabled(func() bool { return s.stopping.Get() }).OnClick(func() {
+				s.stopping.Set(true)
+				s.cancelCurrent()
 			})
 		})
-		ui.Text("Downloads, file changes and builds are done by CommandBlock itself — the AI only decides and edits. You can watch what it is doing below.").Style(smallMuted)
+		ui.Show(func() bool { _, _, total := s.runProgress(); return total > 2 }, func() {
+			ui.ProgressBar(func() float64 { frac, _, _ := s.runProgress(); return frac }).Style(sty.Width(sty.Fill)).Label("Build progress")
+		})
+		s.stepsView()
 	})
 }
 
@@ -554,6 +587,9 @@ func (s *serverUI) makeEmit() agent.EmitFunc {
 		s.c.Post(func() {
 			switch ev.Kind {
 			case "delta":
+				if s.streaming.Peek() == "" {
+					s.scrollChatToEnd()
+				}
 				s.streaming.Update(func(v string) string { return v + ev.Text })
 			case "message":
 				s.streaming.Set("")
@@ -564,9 +600,9 @@ func (s *serverUI) makeEmit() agent.EmitFunc {
 				if ev.Activity != nil {
 					s.appendActivity(*ev.Activity)
 				}
-			case "status":
-				if ev.Text != "" {
-					s.progress.Set(ev.Text)
+			case "step":
+				if ev.Step != nil {
+					s.onStep(*ev.Step)
 				}
 			case "plan":
 				if ev.Plan != nil {
@@ -617,6 +653,7 @@ func (s *serverUI) appendChat(role, content string) {
 	s.nextID++
 	s.msgs.Update(func(items []chatItem) []chatItem { return append(items, item) })
 	s.saveChat()
+	s.scrollChatToEnd()
 }
 
 func (s *serverUI) saveChat() {
@@ -671,71 +708,76 @@ func (s *serverUI) send() {
 		s.errMsg.Set("Connect your AI provider in Settings first.")
 		return
 	}
+	applog.Info("ui", "chat message sent", "server", s.id, "text", text)
 	s.errMsg.Set("")
-	s.progress.Set("")
 	s.appendChat("user", text)
 	s.input.Set("")
 	hist := s.toModelMessages()
 	existing := s.plan.Peek()
 	s.streaming.Set("")
 	s.step.Set("chat")
-	s.busy.Set(true)
+	s.beginRun()
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.a.quit)
 	s.cancelRun = cancel
 	emit := s.makeEmit()
 	ask := s.makeAsk()
+	s.a.runs.Add(1)
 	go func() {
+		defer s.a.runs.Done()
 		defer cancel()
 		runner, err := s.a.newRunner()
 		if err != nil {
 			s.c.Post(func() {
-				s.busy.Set(false)
+				s.endRun()
 				s.errMsg.Set(err.Error())
 			})
 			return
 		}
+		runner.Client.OnStatus = s.onAIStatus
+		runner.Client.OnThinking = s.onThinking
 		res, err := runner.Brief(ctx, s.id, hist, emit, ask)
+		applog.Result("ai", "brief finished", err, "server", s.id, "complete", res.Complete)
 		if err != nil {
+			stopped := ctx.Err() != nil // before the deferred cancel
 			s.c.Post(func() {
-				s.busy.Set(false)
+				s.endRun()
 				s.streaming.Set("")
-				s.progress.Set("")
-				if ctx.Err() == nil {
-					s.errMsg.Set("AI request failed: " + friendlyAIError(err))
+				if !stopped {
+					s.errMsg.Set("AI request failed: " + agent.FriendlyError(err))
 				}
 			})
 			return
 		}
 		if !res.Complete {
 			s.c.Post(func() {
-				s.busy.Set(false)
+				s.endRun()
 				s.streaming.Set("")
+				s.errMsg.Set(emptyReplyMessage(res.Reply))
 			})
 			return
 		}
 		s.c.Post(func() {
 			s.step.Set("planning")
-			s.progress.Set("Searching Modrinth and Hangar and weighing the options…")
 			s.streaming.Set("")
 			s.reloadMeta()
 		})
 		plan, err := runner.Plan(ctx, s.id, res.Spec, text, existing, emit, ask)
+		applog.Result("ai", "plan finished", err, "server", s.id)
 		if err != nil {
+			stopped := ctx.Err() != nil // before the deferred cancel
 			s.c.Post(func() {
-				s.busy.Set(false)
-				s.progress.Set("")
+				s.endRun()
 				s.step.Set("chat")
-				if ctx.Err() == nil {
-					s.errMsg.Set("Planning failed: " + friendlyAIError(err))
+				if !stopped {
+					s.errMsg.Set("Planning failed: " + agent.FriendlyError(err))
 				}
 			})
 			return
 		}
 		s.c.Post(func() {
 			s.plan.Set(plan)
-			s.busy.Set(false)
-			s.progress.Set("")
+			s.endRun()
 			s.step.Set("review")
 			s.errMsg.Set("")
 			s.reloadMeta()
@@ -743,19 +785,9 @@ func (s *serverUI) send() {
 	}()
 }
 
-func friendlyAIError(err error) string {
-	msg := err.Error()
-	if strings.Contains(strings.ToLower(msg), "401") || strings.Contains(strings.ToLower(msg), "invalid api key") {
-		return "the provider rejected the API key. Check Settings. (" + msg + ")"
-	}
-	if strings.Contains(strings.ToLower(msg), "404") {
-		return "the provider or model was not found. Check the Base URL and model in Settings. (" + msg + ")"
-	}
-	return msg
-}
-
 func (s *serverUI) cancelCurrent() {
 	if s.cancelRun != nil {
+		applog.Info("ui", "stopped the AI", "server", s.id)
 		s.cancelRun()
 	}
 }
@@ -772,6 +804,10 @@ func (s *serverUI) startBuild() {
 		s.errMsg.Set("Connect your AI provider in Settings first.")
 		return
 	}
+	if s.local.session.status.Peek().Running || s.local.launching.Peek() {
+		s.errMsg.Set("Your server is running. Stop it in Play here first, because building test-starts the same server.")
+		return
+	}
 	if s.eulaAgree.Peek() {
 		if err := server.AcceptEula(s.a.Store, s.id); err != nil {
 			s.errMsg.Set("Could not save the EULA acceptance: " + err.Error())
@@ -779,36 +815,43 @@ func (s *serverUI) startBuild() {
 		}
 	}
 	s.errMsg.Set("")
-	s.progress.Set("Preparing the server workspace…")
 	s.step.Set("building")
-	s.busy.Set(true)
+	s.beginRun()
 	s.streaming.Set("")
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.a.quit)
 	s.cancelRun = cancel
 	emit := s.makeEmit()
 	ask := s.makeAsk()
+	s.a.runs.Add(1)
 	go func() {
+		defer s.a.runs.Done()
 		defer cancel()
 		runner, err := s.a.newRunner()
 		if err != nil {
 			s.c.Post(func() {
-				s.busy.Set(false)
+				s.endRun()
 				s.step.Set("review")
 				s.errMsg.Set(err.Error())
 			})
 			return
 		}
+		runner.Client.OnStatus = s.onAIStatus
+		runner.Client.OnThinking = s.onThinking
+		applog.Info("build", "started", "server", s.id, "plan", p.ID, "installs", len(p.Installs), "generated", len(p.Generated))
 		err = runner.Build(ctx, s.id, p, emit, ask)
+		applog.Result("build", "finished", err, "server", s.id)
+		stopped := ctx.Err() != nil // before the deferred cancel
 		s.c.Post(func() {
-			s.busy.Set(false)
-			s.progress.Set("")
+			s.endRun()
+			s.local.rev.Update(func(n int) int { return n + 1 })
+			s.local.accepted.Set(server.EulaAccepted(s.a.Store, s.id))
 			if err != nil {
-				if ctx.Err() != nil {
+				if stopped {
 					s.step.Set("review")
 					return
 				}
-				msg := "Build failed: " + err.Error()
+				msg := "Build failed: " + agent.FriendlyError(err)
 				var bve *agent.BuildVerifyError
 				if errors.As(err, &bve) {
 					var lines []string

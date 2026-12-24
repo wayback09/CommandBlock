@@ -18,7 +18,7 @@ import (
 
 func TestHomeNewServerSettingsAndTabs(t *testing.T) {
 	a := NewApp(t.TempDir(), t.TempDir(), hosting.NewMemorySecrets())
-	tt := ui.NewTester(a.View, 1200, 800)
+	tt := ui.NewTester(a.View, 1200, 1200)
 	if !tt.HasText("CommandBlock") {
 		t.Fatalf("missing app title, texts=%q", tt.Texts())
 	}
@@ -170,7 +170,7 @@ func TestSettingsModelSelectorAutoLoads(t *testing.T) {
 	}
 	a.updateAIStatus()
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.View, 1200, 900)
+	tt := ui.NewTester(a.View, 1200, 1200)
 	tt.Advance(600 * time.Millisecond)
 	deadline := time.Now().Add(3 * time.Second)
 	var joined string

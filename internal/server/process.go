@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"dev.servebuilder.app/internal/applog"
 	"dev.servebuilder.app/internal/model"
 	"dev.servebuilder.app/internal/workspace"
 )
@@ -107,6 +108,8 @@ func (r *Runner) Start(dir, javaPath string, sw model.SoftwareState, memoryMB in
 	}
 	r.mu.Unlock()
 
+	wantMB := memoryMB
+	memoryMB = localMemory(memoryMB, systemMemoryMB())
 	xms, xmx := memoryArgs(memoryMB)
 	var name string
 	var args []string
@@ -143,6 +146,7 @@ func (r *Runner) Start(dir, javaPath string, sw model.SoftwareState, memoryMB in
 	}
 
 	cmd := exec.Command(name, args...)
+	ownProcessGroup(cmd)
 	cmd.Dir = dir
 	cmd.Env = envWith(javaPath)
 	stdout, err := cmd.StdoutPipe()
@@ -158,8 +162,10 @@ func (r *Runner) Start(dir, javaPath string, sw model.SoftwareState, memoryMB in
 		return err
 	}
 	if err := cmd.Start(); err != nil {
+		applog.Error("server", "could not start", "dir", dir, "command", strings.Join(cmd.Args, " "), "error", err)
 		return err
 	}
+	applog.Info("server", "started", "pid", cmd.Process.Pid, "dir", dir, "command", strings.Join(cmd.Args, " "))
 	done := make(chan struct{})
 	var pipes sync.WaitGroup
 	pipes.Add(2)
@@ -176,6 +182,9 @@ func (r *Runner) Start(dir, javaPath string, sw model.SoftwareState, memoryMB in
 	r.mu.Unlock()
 	if r.onStatus != nil {
 		r.onStatus(st)
+	}
+	if memoryMB < wantMB {
+		r.handleLine(fmt.Sprintf("[CommandBlock] This computer cannot spare %d MB, so the server gets %d MB here.", wantMB, memoryMB))
 	}
 	go r.scanPipe(stdout, &pipes)
 	go r.scanPipe(stderr, &pipes)
@@ -196,15 +205,27 @@ func isReadyLine(line string) bool {
 	return strings.Contains(line, "Done (") && (strings.Contains(line, "For help") || strings.Contains(line, "help"))
 }
 
+// harmlessErrors are error lines that say nothing about the server's setup:
+// failed update checks and advice to plugin authors.
+var harmlessErrors = []string{"[PAPERVERSIONFETCHER]", "ERROR OBTAINING VERSION INFORMATION", "NAG AUTHOR(S)"}
+
 func isErrorLine(line string) bool {
 	upper := strings.ToUpper(line)
-	if strings.Contains(upper, "ERROR") || strings.Contains(upper, "EXCEPTION") ||
-		strings.Contains(upper, "CAUSED BY:") || strings.Contains(upper, "COULD NOT LOAD") ||
-		strings.Contains(upper, "FAILED TO START") || strings.Contains(upper, "UNSUPPORTEDCLASSVERSIONERROR") ||
-		strings.Contains(upper, "FAILED TO BIND") {
-		return true
+	for _, s := range []string{"COULD NOT LOAD", "FAILED TO START", "UNSUPPORTEDCLASSVERSIONERROR", "FAILED TO BIND"} {
+		if strings.Contains(upper, s) {
+			return true
+		}
 	}
-	return false
+	// Info and warning lines often mention errors in passing.
+	if strings.Contains(upper, "INFO]") || strings.Contains(upper, "WARN]") {
+		return false
+	}
+	for _, s := range harmlessErrors {
+		if strings.Contains(upper, s) {
+			return false
+		}
+	}
+	return strings.Contains(upper, "ERROR") || strings.Contains(upper, "EXCEPTION") || strings.Contains(upper, "CAUSED BY:")
 }
 
 func isWarningLine(line string) bool {
@@ -221,6 +242,7 @@ func trimLine(line string) string {
 
 func (r *Runner) handleLine(line string) {
 	line = trimLine(line)
+	applog.Info("console", line)
 	r.mu.Lock()
 	r.lines = append(r.lines, line)
 	if len(r.lines) > r.maxLines {
@@ -262,6 +284,7 @@ func (r *Runner) wait(cmd *exec.Cmd, done chan struct{}, pipes *sync.WaitGroup) 
 			code = 1
 		}
 	}
+	applog.Info("server", "exited", "pid", cmd.Process.Pid, "code", code)
 	r.mu.Lock()
 	r.status.Running = false
 	r.status.Starting = false
@@ -339,7 +362,7 @@ func (r *Runner) Stop(ctx context.Context) error {
 		return nil
 	case <-ctx.Done():
 		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
+			killTree(cmd)
 		}
 		select {
 		case <-done:
@@ -355,7 +378,7 @@ func (r *Runner) Kill() {
 	done := r.done
 	r.mu.Unlock()
 	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
+		killTree(cmd)
 	}
 	if done != nil {
 		select {
@@ -364,6 +387,12 @@ func (r *Runner) Kill() {
 		}
 	}
 }
+
+// stopGrace is how long a server may take to save its worlds before it is killed.
+const stopGrace = 60 * time.Second
+
+// timeoutGrace is the same for a server that did not start in time.
+var timeoutGrace = 30 * time.Second
 
 type CheckReport struct {
 	Ready     bool     `json:"ready"`
@@ -375,7 +404,7 @@ type CheckReport struct {
 	LogExcerpt string  `json:"log_excerpt,omitempty"`
 }
 
-func RunCheck(ctx context.Context, dir, javaPath string, sw model.SoftwareState, memoryMB int, readyTimeout time.Duration) (CheckReport, error) {
+func RunCheck(ctx context.Context, dir, javaPath string, sw model.SoftwareState, memoryMB int, readyTimeout time.Duration, onLine func(string)) (CheckReport, error) {
 	var report CheckReport
 	if readyTimeout <= 0 {
 		if sw.Loader == model.LoaderPaper {
@@ -385,18 +414,29 @@ func RunCheck(ctx context.Context, dir, javaPath string, sw model.SoftwareState,
 		}
 	}
 	statusCh := make(chan ServerStatus, 32)
-	runner := NewRunner(nil, func(st ServerStatus) {
+	timer := newQuietTimer(readyTimeout)
+	defer timer.Stop()
+	runner := NewRunner(func(line string) {
+		timer.heard()
+		if onLine != nil {
+			onLine(line)
+		}
+	}, func(st ServerStatus) {
 		select {
 		case statusCh <- st:
 		default:
 		}
 	})
+	fresh := missingWorlds(dir)
 	start := time.Now()
 	if err := runner.Start(dir, javaPath, sw, memoryMB); err != nil {
 		return report, err
 	}
-	timer := time.NewTimer(readyTimeout)
-	defer timer.Stop()
+	defer func() {
+		if !runner.Status().Ready && !runner.Status().Running {
+			dropUnfinished(fresh)
+		}
+	}()
 	finish := func(stop bool, grace time.Duration) {
 		if stop {
 			sctx, cancel := context.WithTimeout(context.Background(), grace)
@@ -424,11 +464,11 @@ loop:
 	for {
 		select {
 		case <-ctx.Done():
-			finish(true, 3*time.Second)
+			finish(true, stopGrace)
 			return report, ctx.Err()
 		case <-timer.C:
 			report.TimedOut = true
-			finish(true, 2*time.Second)
+			finish(true, timeoutGrace)
 			if runner.Status().Ready {
 				report.Ready = true
 				report.TimedOut = false
@@ -436,7 +476,7 @@ loop:
 			return report, nil
 		case st := <-statusCh:
 			if st.Ready {
-				finish(true, 15*time.Second)
+				finish(true, stopGrace)
 				report.Ready = true
 				report.TimedOut = false
 				return report, nil
@@ -451,7 +491,7 @@ loop:
 		default:
 			st := runner.Status()
 			if st.Ready {
-				finish(true, 15*time.Second)
+				finish(true, stopGrace)
 				report.Ready = true
 				report.TimedOut = false
 				return report, nil
@@ -462,11 +502,11 @@ loop:
 			}
 			select {
 			case <-ctx.Done():
-				finish(true, 3*time.Second)
+				finish(true, stopGrace)
 				return report, ctx.Err()
 			case <-timer.C:
 				report.TimedOut = true
-				finish(true, 2*time.Second)
+				finish(true, timeoutGrace)
 				if runner.Status().Ready {
 					report.Ready = true
 					report.TimedOut = false
@@ -474,7 +514,7 @@ loop:
 				return report, nil
 			case st := <-statusCh:
 				if st.Ready {
-					finish(true, 15*time.Second)
+					finish(true, stopGrace)
 					report.Ready = true
 					report.TimedOut = false
 					return report, nil

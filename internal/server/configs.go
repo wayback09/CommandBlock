@@ -151,16 +151,40 @@ func ValidateConfig(rel string, data []byte) error {
 	return nil
 }
 
+// appliedSpecFile records the preferences last written to server.properties.
+const appliedSpecFile = "applied-spec.json"
+
 func EnsureServerProperties(store *workspace.Store, projectID string, spec model.ServerSpec) (string, error) {
 	rel := "server.properties"
 	p, err := store.WorkspacePath(projectID, rel)
 	if err != nil {
 		return "", err
 	}
-	if _, err := os.Stat(p); err == nil {
-		return rel, nil
+	content := SeedServerProperties(spec)
+	if existing, err := os.ReadFile(p); err == nil {
+		// Apply only the preferences that changed since the last build, so edits made
+		// by the user or the AI survive.
+		var applied model.ServerSpec
+		if store.ReadStateJSON(projectID, appliedSpecFile, &applied) != nil {
+			return rel, store.WriteStateJSON(projectID, appliedSpecFile, spec)
+		}
+		before, changed := ParseProperties(SeedServerProperties(applied)), map[string]string{}
+		for k, v := range ParseProperties(content) {
+			if before[k] != v {
+				changed[k] = v
+			}
+		}
+		if len(changed) == 0 {
+			return rel, nil
+		}
+		content = SetProperties(existing, changed)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
 	}
-	if err := workspace.WriteFileAtomic(p, SeedServerProperties(spec), 0o644); err != nil {
+	if err := workspace.WriteFileAtomic(p, content, 0o644); err != nil {
+		return "", err
+	}
+	if err := store.WriteStateJSON(projectID, appliedSpecFile, spec); err != nil {
 		return "", err
 	}
 	if err := store.RecordManaged(projectID, rel, "config", "server.properties"); err != nil {

@@ -41,7 +41,7 @@ type Builder struct {
 	FabricLoomVersion  string
 	NeoForgeMDKVersion string
 	RunCmd             func(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, error)
-	Emit               func(string)
+	Emit               func(server.Progress)
 }
 
 func NewBuilder(rt *server.Runtime, cacheDir string) *Builder {
@@ -55,21 +55,23 @@ func NewBuilder(rt *server.Runtime, cacheDir string) *Builder {
 		GradleVersion:      "8.10.2",
 		GradleBaseURL:      "https://services.gradle.org/distributions",
 		FabricLoomVersion:  "1.7-SNAPSHOT",
-		NeoForgeMDKVersion: "7.0.171",
+		NeoForgeMDKVersion: "2.0.151",
 		RunCmd: func(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, error) {
 			cmd := exec.CommandContext(ctx, name, args...)
 			cmd.Dir = dir
 			if env != nil {
 				cmd.Env = env
 			}
-			return cmd.CombinedOutput()
+			return server.RunLogged(cmd)
 		},
 	}
 }
 
-func (b *Builder) emit(msg string) {
+func (b *Builder) emit(msg string) { b.progress(server.Progress{Message: msg}) }
+
+func (b *Builder) progress(p server.Progress) {
 	if b.Emit != nil {
-		b.Emit(msg)
+		b.Emit(p)
 	}
 }
 
@@ -91,21 +93,6 @@ func nextMinorMC(v string) string {
 	return v
 }
 
-func javaShort(major int) string {
-	switch major {
-	case 8:
-		return "8"
-	case 11:
-		return "11"
-	case 17:
-		return "17"
-	case 21:
-		return "21"
-	default:
-		return strconv.Itoa(major)
-	}
-}
-
 func sourceRoot(workspaceDir, slug string) string {
 	return filepath.Join(workspaceDir, "plugins-src", slug)
 }
@@ -116,13 +103,22 @@ func (b *Builder) metaPath(workspaceDir, slug string) string {
 
 func (b *Builder) templateFiles(meta projectMeta, javaMajor int, loomVersion, mdkVersion string) ([]templateFile, map[string]string, error) {
 	javaV := strconv.Itoa(javaMajor)
+	// Minecraft 26.1 brought year-based versions, Java 25 and unobfuscated jars.
+	modern := javaMajor >= 25
 	apiVersion := meta.MCVersion + "-R0.1-SNAPSHOT"
+	if modern {
+		apiVersion = meta.MCVersion + ".build.+"
+	}
 	vars := templateVars(
 		meta.Slug, meta.Name, string(meta.Platform), meta.MCVersion, meta.LoaderVersion,
 		apiVersion, firstTwoParts(meta.MCVersion), javaV, nextMinorMC(meta.MCVersion),
 	)
-	vars["{{JAVA_SHORT}}"] = javaShort(javaMajor)
-	vars["{{LOOM}}"] = loomVersion
+	vars["{{LOOM_ID}}"], vars["{{LOOM}}"] = "fabric-loom", loomVersion
+	vars["{{MAPPINGS}}"], vars["{{MOD_IMPL}}"] = "    mappings loom.officialMojangMappings()\n", "modImplementation"
+	if modern {
+		vars["{{LOOM_ID}}"], vars["{{LOOM}}"] = "net.fabricmc.fabric-loom", "1.20.2"
+		vars["{{MAPPINGS}}"], vars["{{MOD_IMPL}}"] = "", "implementation"
+	}
 	vars["{{MDK}}"] = mdkVersion
 	pkgPath := filepath.Join(strings.Split("dev.commandblock.generated", ".")...)
 	mainJava := filepath.Join("src", "main", "java", pkgPath, meta.Class+".java")
@@ -242,13 +238,16 @@ func fetchText(ctx context.Context, client *http.Client, urlStr string) (string,
 	return strings.TrimSpace(string(data)), nil
 }
 
-func (b *Builder) gradleBinary(ctx context.Context) (string, error) {
+func (b *Builder) gradleBinary(ctx context.Context, javaMajor int) (string, error) {
 	if b.GradlePath != "" {
 		return b.GradlePath, nil
 	}
 	version := b.GradleVersion
 	if version == "" {
 		version = "8.10.2"
+	}
+	if javaMajor >= 25 {
+		version = "9.9.4" // Gradle 8 cannot run on Java 25
 	}
 	binName := "gradle"
 	if filepath.Separator == '\\' {
@@ -270,7 +269,7 @@ func (b *Builder) gradleBinary(ctx context.Context) (string, error) {
 	}
 	sha = strings.Fields(sha)[0]
 	zipPath := filepath.Join(b.CacheDir, "gradle-"+version+"-bin.zip")
-	if err := server.DownloadFile(ctx, b.Client, urlStr, zipPath, sha, "", nil); err != nil {
+	if err := server.DownloadFile(ctx, b.Client, urlStr, zipPath, sha, "", b.progress); err != nil {
 		return "", fmt.Errorf("gradle download: %w", err)
 	}
 	tmp := filepath.Join(b.CacheDir, fmt.Sprintf(".gradle-unzip-%d", time.Now().UnixNano()))
@@ -319,11 +318,11 @@ func (b *Builder) Build(ctx context.Context, workspaceDir string, slug string) (
 	}
 	javaMajor := meta.JavaMajor
 	b.emit("Preparing Java " + strconv.Itoa(javaMajor))
-	jr, err := b.Runtime.EnsureJava(ctx, javaMajor, b.emit)
+	jr, err := b.Runtime.EnsureJDK(ctx, javaMajor, b.progress)
 	if err != nil {
 		return res, err
 	}
-	gradle, err := b.gradleBinary(ctx)
+	gradle, err := b.gradleBinary(ctx, javaMajor)
 	if err != nil {
 		return res, err
 	}

@@ -76,6 +76,7 @@ Built artifacts land in `build/<os>-<arch>/`.
 Per-user data lives under the MyGo app data directory:
 
 ```
+logs/commandblock.log                everything the app does (rotated, without keys or passwords)
 servers/<id>/workspace/              server root (managed files only are synced)
 servers/<id>/state/spec.json         server preferences
 servers/<id>/state/plan.json         last approved/proposed plan

@@ -15,6 +15,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"dev.servebuilder.app/internal/applog"
 	"dev.servebuilder.app/internal/deploy"
 	"dev.servebuilder.app/internal/hosting"
 	"dev.servebuilder.app/internal/model"
@@ -188,6 +189,9 @@ func (h *hostingUI) reloadActive(id string) {
 }
 
 func (h *hostingUI) view() {
+	for _, sig := range []*ui.Signal[string]{h.wizardErr, h.syncErr, h.actionMsg, h.syncProgress} {
+		logText("host", sig)
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 		ui.ScrollView().Style(s.Grow(1), s.Gap(14), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
@@ -474,10 +478,13 @@ func (h *hostingUI) connect() {
 			keyWarn = err
 		}
 	}
+	applog.Info("host", "connecting", "server", h.id, "host", target.Name, "kind", target.Kind)
 	h.wizardBusy.Set(true)
 	h.wizardErr.Set("")
 	h.c.Toast("Testing connection to " + target.Name + "…")
+	release := h.a.hold(h.id)
 	go func() {
+		defer release()
 		adapter, err := h.adapterFor(target)
 		if err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -698,9 +705,12 @@ func (h *hostingUI) startSync() {
 			return false, ctx.Err()
 		}
 	}
+	release := h.a.hold(h.id)
 	go func() {
+		defer release()
 		defer adapter.Close()
 		defer cancel()
+		applog.Info("host", "sync started", "server", h.id, "host", tt.Name)
 		res, err := h.a.Deploy.Sync(ctx, h.id, tt, adapter, deploy.SyncOptions{
 			Emit: func(p hosting.Progress) {
 				h.c.Post(func() {
@@ -726,6 +736,7 @@ func (h *hostingUI) startSync() {
 			ConfirmDrift: askDrift,
 			ReadyTimeout: 5 * time.Minute,
 		})
+		stopped := ctx.Err() != nil // before the deferred cancel
 		h.c.Post(func() {
 			h.syncBusy.Set(false)
 			h.syncProgress.Set("")
@@ -733,7 +744,7 @@ func (h *hostingUI) startSync() {
 			h.syncCancel = nil
 			h.reloadActive(tt.ID)
 			if err != nil {
-				if ctx.Err() != nil {
+				if stopped {
 					h.syncErr.Set("Sync canceled. Check the host before trying again.")
 					return
 				}
@@ -784,10 +795,13 @@ func (h *hostingUI) rollback() {
 	h.rollbackZip.Set("")
 	h.syncProgress.Set("Restoring the previous server files…")
 	h.syncFrac.Set(-1)
+	release := h.a.hold(h.id)
 	go func() {
+		defer release()
 		defer adapter.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 		defer cancel()
+		applog.Info("host", "undo started", "server", h.id, "host", tt.Name)
 		rev, err := h.a.Deploy.Rollback(ctx, h.id, tt.ID, adapter, func(p hosting.Progress) {
 			h.c.Post(func() {
 				if p.Message != "" {

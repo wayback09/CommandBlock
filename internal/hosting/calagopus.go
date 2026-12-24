@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"dev.servebuilder.app/internal/model"
+	"dev.servebuilder.app/internal/netx"
 	"dev.servebuilder.app/internal/workspace"
 )
 
@@ -36,7 +37,7 @@ type Calagopus struct {
 
 func NewCalagopus(panelURL, serverID, apiKey string, client *http.Client) *Calagopus {
 	if client == nil {
-		client = &http.Client{Timeout: 0}
+		client = netx.Client(0)
 	}
 	return &Calagopus{
 		PanelURL: strings.TrimRight(panelURL, "/"),

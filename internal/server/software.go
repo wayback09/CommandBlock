@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -11,10 +12,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"dev.servebuilder.app/internal/applog"
 	"dev.servebuilder.app/internal/model"
+	"dev.servebuilder.app/internal/netx"
 	"dev.servebuilder.app/internal/workspace"
 )
 
@@ -34,7 +39,7 @@ func NewManager(rt *Runtime, client *http.Client) *Manager {
 	m := &Manager{
 		Client:        client,
 		Runtime:       rt,
-		PaperAPI:      "https://api.papermc.io/v2",
+		PaperAPI:      "https://fill.papermc.io/v3",
 		FabricMeta:    "https://meta.fabricmc.net/v2",
 		NeoForgeMaven: "https://maven.neoforged.net/releases",
 	}
@@ -44,9 +49,18 @@ func NewManager(rt *Runtime, client *http.Client) *Manager {
 		if env != nil {
 			cmd.Env = env
 		}
-		return cmd.CombinedOutput()
+		return RunLogged(cmd)
 	}
 	return m
+}
+
+// RunLogged runs a helper program and records its output.
+func RunLogged(cmd *exec.Cmd) ([]byte, error) {
+	start := time.Now()
+	applog.Info("run", strings.Join(cmd.Args, " "), "dir", cmd.Dir)
+	out, err := cmd.CombinedOutput()
+	applog.Result("run", filepath.Base(cmd.Path)+" finished", err, "took", time.Since(start), "output", tailLines(string(out), 40))
+	return out, err
 }
 
 func JavaMajorFor(mcVersion string) int {
@@ -55,6 +69,9 @@ func JavaMajorFor(mcVersion string) int {
 		return 21
 	}
 	parts := strings.Split(v, ".")
+	if leadingInt(parts[0]) >= 26 { // year-based versions, from 26.1
+		return 25
+	}
 	if len(parts) < 2 || parts[0] != "1" {
 		return 21
 	}
@@ -78,42 +95,59 @@ func JavaMajorFor(mcVersion string) int {
 	}
 }
 
-func compareVersions(a, b string) int {
-	pa := strings.Split(a, ".")
-	pb := strings.Split(b, ".")
-	n := len(pa)
-	if len(pb) > n {
-		n = len(pb)
+func leadingInt(s string) int {
+	n := 0
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			break
+		}
+		n = n*10 + int(r-'0')
 	}
-	for i := 0; i < n; i++ {
-		sa, sb := "0", "0"
+	return n
+}
+
+func isPrerelease(v string) bool { return strings.Contains(v, "-") }
+
+// compareVersions orders dotted versions; a pre-release sorts before its release.
+func compareVersions(a, b string) int {
+	na, sa, _ := strings.Cut(a, "-")
+	nb, sb, _ := strings.Cut(b, "-")
+	pa, pb := strings.Split(na, "."), strings.Split(nb, ".")
+	for i := 0; i < max(len(pa), len(pb)); i++ {
+		x, y := 0, 0
 		if i < len(pa) {
-			sa = pa[i]
+			x = leadingInt(pa[i])
 		}
 		if i < len(pb) {
-			sb = pb[i]
+			y = leadingInt(pb[i])
 		}
-		na, ea := strconv.Atoi(sa)
-		nb, eb := strconv.Atoi(sb)
-		switch {
-		case ea == nil && eb == nil:
-			if na != nb {
-				if na < nb {
-					return -1
-				}
-				return 1
-			}
-		case ea == nil && eb != nil:
-			return 1
-		case ea != nil && eb == nil:
-			return -1
-		default:
-			if c := strings.Compare(sa, sb); c != 0 {
-				return c
-			}
+		if x != y {
+			return cmp.Compare(x, y)
 		}
 	}
-	return 0
+	switch {
+	case sa == sb:
+		return 0
+	case sa == "":
+		return 1
+	case sb == "":
+		return -1
+	}
+	return strings.Compare(sa, sb)
+}
+
+// preferStable drops pre-releases when at least one release is available.
+func preferStable(list []string) []string {
+	var stable []string
+	for _, v := range list {
+		if !isPrerelease(v) {
+			stable = append(stable, v)
+		}
+	}
+	if len(stable) > 0 {
+		return stable
+	}
+	return list
 }
 
 func maxVersion(list []string) string {
@@ -142,80 +176,106 @@ func (m *Manager) ResolveSoftware(ctx context.Context, loader model.Loader, mcVe
 	return model.ServerSoftware{}, fmt.Errorf("unsupported server platform %q", loader)
 }
 
-func (m *Manager) resolvePaper(ctx context.Context, mcVersion, buildOverride string) (model.ServerSoftware, error) {
-	base := strings.TrimRight(m.PaperAPI, "/")
-	var project struct {
-		Versions []string `json:"versions"`
+type paperBuild struct {
+	ID        int    `json:"id"`
+	Channel   string `json:"channel"`
+	Downloads map[string]struct {
+		Name      string `json:"name"`
+		URL       string `json:"url"`
+		Checksums struct {
+			SHA256 string `json:"sha256"`
+		} `json:"checksums"`
+	} `json:"downloads"`
+}
+
+// newestPaperBuild returns the newest stable build, or the newest of any kind.
+func newestPaperBuild(builds []paperBuild) (best paperBuild, stable bool) {
+	for _, b := range builds {
+		s := b.Channel == "STABLE" || b.Channel == "RECOMMENDED"
+		if best.ID == 0 || (s && !stable) || (s == stable && b.ID > best.ID) {
+			best, stable = b, s
+		}
 	}
-	if err := GetJSON(ctx, m.Client, base+"/projects/paper", &project); err != nil {
+	return best, stable
+}
+
+func (m *Manager) resolvePaper(ctx context.Context, mcVersion, buildOverride string) (model.ServerSoftware, error) {
+	base := strings.TrimRight(m.PaperAPI, "/") + "/projects/paper"
+	var project struct {
+		Versions map[string][]string `json:"versions"`
+	}
+	if err := GetJSON(ctx, m.Client, base, &project); err != nil {
 		return model.ServerSoftware{}, fmt.Errorf("paper versions: %w", err)
 	}
+	var all []string
+	for _, group := range project.Versions {
+		all = append(all, group...)
+	}
+	slices.SortFunc(all, func(a, b string) int { return compareVersions(b, a) })
+	releases := preferStable(all)
+	buildsFor := func(v string) ([]paperBuild, error) {
+		var builds []paperBuild
+		if err := GetJSON(ctx, m.Client, base+"/versions/"+url.PathEscape(v)+"/builds", &builds); err != nil {
+			return nil, fmt.Errorf("paper %s builds: %w", v, err)
+		}
+		return builds, nil
+	}
+
 	chosen := ""
+	var build paperBuild
 	if mcVersion == "" || mcVersion == "latest" {
-		chosen = maxVersion(project.Versions)
-	} else {
-		for _, v := range project.Versions {
-			if v == mcVersion {
-				chosen = v
+		// A brand-new Minecraft version only has experimental Paper builds for a while.
+		for i, v := range releases {
+			if i == 8 {
+				break
+			}
+			builds, err := buildsFor(v)
+			if err != nil {
+				return model.ServerSoftware{}, err
+			}
+			b, stable := newestPaperBuild(builds)
+			if b.ID != 0 && (stable || chosen == "") {
+				chosen, build = v, b
+			}
+			if stable {
 				break
 			}
 		}
-	}
-	if chosen == "" {
-		return model.ServerSoftware{}, fmt.Errorf("Paper does not have Minecraft %s (available: %s)", mcVersion, strings.Join(project.Versions, ", "))
-	}
-	var info struct {
-		Builds []int `json:"builds"`
-	}
-	if err := GetJSON(ctx, m.Client, base+"/projects/paper/versions/"+url.PathEscape(chosen), &info); err != nil {
-		return model.ServerSoftware{}, fmt.Errorf("paper builds: %w", err)
-	}
-	if len(info.Builds) == 0 {
-		return model.ServerSoftware{}, fmt.Errorf("paper %s has no builds yet", chosen)
-	}
-	build := 0
-	if buildOverride != "" {
-		want, err := strconv.Atoi(strings.TrimSpace(buildOverride))
+		if chosen == "" {
+			return model.ServerSoftware{}, errors.New("Paper has no builds available")
+		}
+	} else {
+		if !slices.Contains(all, mcVersion) {
+			return model.ServerSoftware{}, fmt.Errorf("Paper does not have Minecraft %s (available: %s)", mcVersion, strings.Join(releases, ", "))
+		}
+		chosen = mcVersion
+		builds, err := buildsFor(chosen)
 		if err != nil {
-			return model.ServerSoftware{}, fmt.Errorf("invalid Paper build %q", buildOverride)
+			return model.ServerSoftware{}, err
 		}
-		for _, b := range info.Builds {
-			if b == want {
-				build = b
-				break
+		if want := strings.TrimSpace(buildOverride); want != "" {
+			for _, b := range builds {
+				if strconv.Itoa(b.ID) == want {
+					build = b
+				}
 			}
-		}
-		if build == 0 {
-			return model.ServerSoftware{}, fmt.Errorf("Paper %s does not have build %s", chosen, buildOverride)
-		}
-	} else {
-		for _, b := range info.Builds {
-			if b > build {
-				build = b
+			if build.ID == 0 {
+				return model.ServerSoftware{}, fmt.Errorf("Paper %s does not have build %s", chosen, want)
 			}
+		} else if build, _ = newestPaperBuild(builds); build.ID == 0 {
+			return model.ServerSoftware{}, fmt.Errorf("paper %s has no builds yet", chosen)
 		}
 	}
-	buildURL := fmt.Sprintf("%s/projects/paper/versions/%s/builds/%d", base, url.PathEscape(chosen), build)
-	var buildInfo struct {
-		Downloads struct {
-			Application struct {
-				Name   string `json:"name"`
-				SHA256 string `json:"sha256"`
-			} `json:"application"`
-		} `json:"downloads"`
-	}
-	if err := GetJSON(ctx, m.Client, buildURL, &buildInfo); err != nil {
-		return model.ServerSoftware{}, fmt.Errorf("paper build %d: %w", build, err)
-	}
-	if buildInfo.Downloads.Application.Name == "" {
-		return model.ServerSoftware{}, fmt.Errorf("paper build %d has no application download", build)
+	dl := build.Downloads["server:default"]
+	if dl.URL == "" {
+		return model.ServerSoftware{}, fmt.Errorf("paper build %d has no server download", build.ID)
 	}
 	return model.ServerSoftware{
 		Loader:    model.LoaderPaper,
 		MCVersion: chosen,
-		Build:     strconv.Itoa(build),
-		URL:       buildURL + "/downloads/" + url.PathEscape(buildInfo.Downloads.Application.Name),
-		Checksum:  buildInfo.Downloads.Application.SHA256,
+		Build:     strconv.Itoa(build.ID),
+		URL:       dl.URL,
+		Checksum:  dl.Checksums.SHA256,
 		JavaMajor: JavaMajorFor(chosen),
 	}, nil
 }
@@ -303,13 +363,32 @@ func (m *Manager) resolveFabric(ctx context.Context, mcVersion, loaderVersion st
 	}, nil
 }
 
+// NeoForge drops the leading "1." of old Minecraft versions (1.21.4 -> 21.4.x) and
+// uses all three parts of year-based ones (26.1 -> 26.1.0.x).
 func neoForgePrefix(mcVersion string) string {
+	if leadingInt(mcVersion) >= 26 {
+		if strings.Count(mcVersion, ".") < 2 {
+			mcVersion += ".0"
+		}
+		return mcVersion + "."
+	}
 	s := strings.TrimPrefix(mcVersion, "1.")
 	parts := strings.Split(s, ".")
 	if len(parts) == 1 {
 		return parts[0] + ".0."
 	}
 	return parts[0] + "." + parts[1] + "."
+}
+
+func neoForgeMinecraft(ver string) string {
+	parts := strings.Split(ver, ".")
+	if len(parts) < 3 {
+		return ""
+	}
+	if leadingInt(parts[0]) >= 26 {
+		return strings.TrimSuffix(strings.Join(parts[:3], "."), ".0")
+	}
+	return strings.TrimSuffix("1."+parts[0]+"."+parts[1], ".0")
 }
 
 func (m *Manager) resolveNeoForge(ctx context.Context, mcVersion, versionOverride string) (model.ServerSoftware, error) {
@@ -319,7 +398,7 @@ func (m *Manager) resolveNeoForge(ctx context.Context, mcVersion, versionOverrid
 	if err != nil {
 		return model.ServerSoftware{}, err
 	}
-	resp, err := m.Client.Do(req)
+	resp, err := netx.Get(m.Client, req)
 	if err != nil {
 		return model.ServerSoftware{}, fmt.Errorf("neoforge metadata: %w", err)
 	}
@@ -352,16 +431,10 @@ func (m *Manager) resolveNeoForge(ctx context.Context, mcVersion, versionOverrid
 	if len(candidates) == 0 {
 		return model.ServerSoftware{}, fmt.Errorf("no NeoForge version found for Minecraft %s", mcVersion)
 	}
-	ver := maxVersion(candidates)
+	ver := maxVersion(preferStable(candidates))
 	mc := mcVersion
 	if mc == "" || mc == "latest" {
-		parts := strings.Split(ver, ".")
-		if len(parts) >= 2 {
-			mc = "1." + parts[0]
-			if parts[1] != "0" {
-				mc += "." + parts[1]
-			}
-		}
+		mc = neoForgeMinecraft(ver)
 	}
 	installerURL := fmt.Sprintf("%s/net/neoforged/neoforge/%s/neoforge-%s-installer.jar", base, url.PathEscape(ver), url.PathEscape(ver))
 	return model.ServerSoftware{
@@ -434,9 +507,7 @@ func (m *Manager) InstallSoftware(ctx context.Context, store *workspace.Store, p
 
 func (m *Manager) installNeoForge(ctx context.Context, store *workspace.Store, projectID string, sw model.ServerSoftware, emit func(Progress)) (model.SoftwareState, error) {
 	emit(Progress{Stage: "java", Message: "Preparing Java " + strconv.Itoa(sw.JavaMajor)})
-	jr, err := m.Runtime.EnsureJava(ctx, sw.JavaMajor, func(msg string) {
-		emit(Progress{Stage: "java", Message: msg})
-	})
+	jr, err := m.Runtime.EnsureJava(ctx, sw.JavaMajor, emit)
 	if err != nil {
 		return model.SoftwareState{}, err
 	}

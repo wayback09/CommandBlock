@@ -36,7 +36,7 @@ type Runtime struct {
 
 func NewRuntime(root string, client *http.Client) *Runtime {
 	if client == nil {
-		client = &http.Client{Timeout: 0}
+		client = HTTPClient()
 	}
 	return &Runtime{
 		Root:         root,
@@ -45,7 +45,7 @@ func NewRuntime(root string, client *http.Client) *Runtime {
 		GOOS:         runtime.GOOS,
 		GOARCH:       runtime.GOARCH,
 		RunCommand: func(ctx context.Context, name string, args ...string) ([]byte, error) {
-			return exec.CommandContext(ctx, name, args...).CombinedOutput()
+			return RunLogged(exec.CommandContext(ctx, name, args...))
 		},
 	}
 }
@@ -54,7 +54,7 @@ func (r *Runtime) run(ctx context.Context, name string, args ...string) ([]byte,
 	if r.RunCommand != nil {
 		return r.RunCommand(ctx, name, args...)
 	}
-	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+	return RunLogged(exec.CommandContext(ctx, name, args...))
 }
 
 func javaBinaryName(goos string) string {
@@ -64,13 +64,13 @@ func javaBinaryName(goos string) string {
 	return "java"
 }
 
-func (r *Runtime) managedDirs(major int) (string, string) {
-	home := filepath.Join(r.Root, "jdk", strconv.Itoa(major))
+func (r *Runtime) managedDirs(kind string, major int) (string, string) {
+	home := filepath.Join(r.Root, kind, strconv.Itoa(major))
 	return home, filepath.Join(home, "bin", javaBinaryName(r.GOOS))
 }
 
-func (r *Runtime) findManaged(major int) (JavaRuntime, bool) {
-	home, javaPath := r.managedDirs(major)
+func (r *Runtime) findManaged(kind string, major int) (JavaRuntime, bool) {
+	home, javaPath := r.managedDirs(kind, major)
 	info, err := os.Stat(javaPath)
 	if err != nil || info.IsDir() {
 		return JavaRuntime{}, false
@@ -134,18 +134,41 @@ func (r *Runtime) findSystem(ctx context.Context, major int) (JavaRuntime, bool)
 	return JavaRuntime{}, false
 }
 
-func (r *Runtime) EnsureJava(ctx context.Context, major int, emit func(string)) (JavaRuntime, error) {
-	if emit == nil {
-		emit = func(string) {}
-	}
-	if jr, ok := r.findManaged(major); ok {
+// EnsureJava finds or downloads a Java that can run servers. The runtime alone is
+// about a quarter of the size of the full kit.
+func (r *Runtime) EnsureJava(ctx context.Context, major int, emit func(Progress)) (JavaRuntime, error) {
+	if jr, ok := r.findManaged("jdk", major); ok {
 		return jr, nil
 	}
 	if jr, ok := r.findSystem(ctx, major); ok {
 		return jr, nil
 	}
-	emit(fmt.Sprintf("Downloading Java %d runtime…", major))
-	jr, err := r.downloadJDK(ctx, major, emit)
+	return r.ensureManaged(ctx, "jre", major, emit)
+}
+
+// EnsureJDK finds or downloads a Java that can also compile plugins and mods.
+func (r *Runtime) EnsureJDK(ctx context.Context, major int, emit func(Progress)) (JavaRuntime, error) {
+	if jr, ok := r.findSystem(ctx, major); ok {
+		compiler := "javac"
+		if r.GOOS == "windows" {
+			compiler = "javac.exe"
+		}
+		if _, err := os.Stat(filepath.Join(jr.HomeDir, "bin", compiler)); err == nil {
+			return jr, nil
+		}
+	}
+	return r.ensureManaged(ctx, "jdk", major, emit)
+}
+
+func (r *Runtime) ensureManaged(ctx context.Context, kind string, major int, emit func(Progress)) (JavaRuntime, error) {
+	if emit == nil {
+		emit = func(Progress) {}
+	}
+	if jr, ok := r.findManaged(kind, major); ok {
+		return jr, nil
+	}
+	emit(Progress{Stage: "java", Message: fmt.Sprintf("Downloading Java %d…", major)})
+	jr, err := r.downloadManaged(ctx, kind, major, emit)
 	if err != nil {
 		return JavaRuntime{}, fmt.Errorf("Java %d is needed but could not be prepared: %w", major, err)
 	}
@@ -193,14 +216,14 @@ func adoptiumArch(goarch string) string {
 	return ""
 }
 
-func (r *Runtime) downloadJDK(ctx context.Context, major int, emit func(string)) (JavaRuntime, error) {
+func (r *Runtime) downloadManaged(ctx context.Context, kind string, major int, emit func(Progress)) (JavaRuntime, error) {
 	arch := adoptiumArch(r.GOARCH)
 	osName := adoptiumOS(r.GOOS)
 	if arch == "" {
 		return JavaRuntime{}, fmt.Errorf("unsupported architecture %s", r.GOARCH)
 	}
-	u := fmt.Sprintf("%s/assets/feature_releases/%d/ga?architecture=%s&image_type=jdk&os=%s&vendor=eclipse&page_size=5&page=0",
-		strings.TrimRight(r.AdoptiumBase, "/"), major, arch, osName)
+	u := fmt.Sprintf("%s/assets/feature_releases/%d/ga?architecture=%s&image_type=%s&os=%s&vendor=eclipse&page_size=5&page=0",
+		strings.TrimRight(r.AdoptiumBase, "/"), major, arch, kind, osName)
 	var releases []adoptiumRelease
 	if err := GetJSON(ctx, r.Client, u, &releases); err != nil {
 		return JavaRuntime{}, err
@@ -210,7 +233,7 @@ func (r *Runtime) downloadJDK(ctx context.Context, major int, emit func(string))
 		for j := range releases[i].Binaries {
 			b := &releases[i].Binaries[j]
 			if strings.EqualFold(b.OS, osName) && strings.EqualFold(b.Architecture, arch) &&
-				strings.EqualFold(b.ImageType, "jdk") && b.Package.Link != "" {
+				strings.EqualFold(b.ImageType, kind) && b.Package.Link != "" {
 				chosen = b
 				break
 			}
@@ -230,20 +253,24 @@ func (r *Runtime) downloadJDK(ctx context.Context, major int, emit func(string))
 		archiveName = filepath.Base(chosen.Package.Link)
 	}
 	archivePath := filepath.Join(r.Root, "cache", archiveName)
-	if err := DownloadFile(ctx, r.Client, chosen.Package.Link, archivePath, chosen.Package.Checksum, "", nil); err != nil {
+	if err := DownloadFile(ctx, r.Client, chosen.Package.Link, archivePath, chosen.Package.Checksum, "", func(p Progress) {
+		p.Stage, p.Message = "java", fmt.Sprintf("Java %d%s", major, strings.TrimPrefix(p.Message, archiveName))
+		emit(p)
+	}); err != nil {
 		return JavaRuntime{}, err
 	}
-	tmp, err := os.MkdirTemp(filepath.Join(r.Root, "jdk"), ".extract-")
+	tmp, err := os.MkdirTemp(filepath.Join(r.Root, kind), ".extract-")
 	if err != nil {
-		if err := os.MkdirAll(filepath.Join(r.Root, "jdk"), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(r.Root, kind), 0o755); err != nil {
 			return JavaRuntime{}, err
 		}
-		tmp, err = os.MkdirTemp(filepath.Join(r.Root, "jdk"), ".extract-")
+		tmp, err = os.MkdirTemp(filepath.Join(r.Root, kind), ".extract-")
 		if err != nil {
 			return JavaRuntime{}, err
 		}
 	}
 	defer os.RemoveAll(tmp)
+	defer os.Remove(archivePath) // large, and not needed once extracted
 	if strings.HasSuffix(strings.ToLower(archiveName), ".zip") {
 		if err := extractZipArchive(archivePath, tmp, 30000, 2<<30); err != nil {
 			return JavaRuntime{}, err
@@ -257,19 +284,19 @@ func (r *Runtime) downloadJDK(ctx context.Context, major int, emit func(string))
 	if err != nil {
 		return JavaRuntime{}, err
 	}
-	dest := filepath.Join(r.Root, "jdk", strconv.Itoa(major))
+	dest := filepath.Join(r.Root, kind, strconv.Itoa(major))
 	if err := os.RemoveAll(dest); err != nil {
 		return JavaRuntime{}, err
 	}
 	if err := os.Rename(home, dest); err != nil {
 		return JavaRuntime{}, err
 	}
-	jr, ok := r.findManaged(major)
+	jr, ok := r.findManaged(kind, major)
 	if !ok {
 		return JavaRuntime{}, fmt.Errorf("downloaded Java %d, but its java binary was not found", major)
 	}
 	if emit != nil {
-		emit(fmt.Sprintf("Java %d ready.", major))
+		emit(Progress{Stage: "java", Message: fmt.Sprintf("Java %d ready.", major)})
 	}
 	return jr, nil
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"dev.servebuilder.app/internal/model"
+	"dev.servebuilder.app/internal/netx"
 )
 
 const userAgent = "CommandBlock/0.1.0 (desktop app)"
@@ -24,7 +25,7 @@ type Modrinth struct {
 
 func NewModrinth(client *http.Client) *Modrinth {
 	if client == nil {
-		client = &http.Client{Timeout: 25 * time.Second}
+		client = netx.Client(25 * time.Second)
 	}
 	return &Modrinth{BaseURL: "https://api.modrinth.com/v2", Client: client}
 }
@@ -40,7 +41,7 @@ func (m *Modrinth) get(ctx context.Context, path string, q url.Values, dst any) 
 	}
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "application/json")
-	resp, err := m.Client.Do(req)
+	resp, err := netx.Get(m.Client, req)
 	if err != nil {
 		return err
 	}
@@ -104,7 +105,7 @@ func modrinthLoaders(loader model.Loader) []string {
 	case model.LoaderFabric:
 		return []string{"fabric"}
 	case model.LoaderNeoForge:
-		return []string{"neoforge", "forge"}
+		return []string{"neoforge"}
 	}
 	return nil
 }
@@ -139,7 +140,7 @@ func (m *Modrinth) Search(ctx context.Context, query string, loader model.Loader
 	q := url.Values{}
 	q.Set("query", query)
 	q.Set("limit", strconv.Itoa(limit))
-	q.Set("index", "downloads")
+	q.Set("index", "relevance")
 	if query == "" {
 		q.Set("index", "downloads")
 	}
@@ -272,10 +273,14 @@ func (m *Modrinth) Resolve(ctx context.Context, projectID string, loader model.L
 	if err != nil {
 		return model.InstallItem{}, fmt.Errorf("modrinth %s: %w", projectID, err)
 	}
-	return m.itemFromVersion(ctx, *v, projectID, loader, mcVersion)
+	return m.itemFromVersion(ctx, *v, projectID, loader, mcVersion, map[string]bool{})
 }
 
-func (m *Modrinth) itemFromVersion(ctx context.Context, v modrinthVersion, projectID string, loader model.Loader, mcVersion string) (model.InstallItem, error) {
+func (m *Modrinth) itemFromVersion(ctx context.Context, v modrinthVersion, projectID string, loader model.Loader, mcVersion string, seen map[string]bool) (model.InstallItem, error) {
+	if v.ProjectID != "" {
+		projectID = v.ProjectID // the caller may have used the slug
+	}
+	seen[projectID] = true
 	var file *struct {
 		URL      string            `json:"url"`
 		Filename string            `json:"filename"`
@@ -318,6 +323,9 @@ func (m *Modrinth) itemFromVersion(ctx context.Context, v modrinthVersion, proje
 		if d.ProjectID == "" && d.VersionID == "" {
 			continue
 		}
+		if seen[d.ProjectID] { // already included, or two projects that need each other
+			continue
+		}
 		var dep model.InstallItem
 		if d.VersionID != "" {
 			dv, err := m.versionByID(ctx, d.VersionID)
@@ -328,7 +336,10 @@ func (m *Modrinth) itemFromVersion(ctx context.Context, v modrinthVersion, proje
 			if pid == "" {
 				pid = dv.ProjectID
 			}
-			dep, err = m.itemFromVersion(ctx, dv, pid, loader, mcVersion)
+			if seen[pid] {
+				continue
+			}
+			dep, err = m.itemFromVersion(ctx, dv, pid, loader, mcVersion, seen)
 			if err != nil {
 				return item, err
 			}
@@ -341,7 +352,7 @@ func (m *Modrinth) itemFromVersion(ctx context.Context, v modrinthVersion, proje
 			if err != nil {
 				return item, fmt.Errorf("dependency %s: %w", d.ProjectID, err)
 			}
-			dep, err = m.itemFromVersion(ctx, *dv, d.ProjectID, loader, mcVersion)
+			dep, err = m.itemFromVersion(ctx, *dv, d.ProjectID, loader, mcVersion, seen)
 			if err != nil {
 				return item, err
 			}
