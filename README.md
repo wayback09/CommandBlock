@@ -1,3 +1,5 @@
+<p align="center"><img src="website/icons/logo.svg" width="128" height="128" alt="CommandBlock logo"></p>
+
 # CommandBlock
 
 **CommandBlock** is a native desktop app that builds Minecraft Java Edition servers with AI. You describe the server you want in plain language; the AI researches plugins and mods on Modrinth and Hangar, weighs the candidates, and proposes a plan. CommandBlock itself downloads and verifies files, configures the server, compiles generated plugins/mods when nothing in the catalog fits, tests startup, and then lets you play locally or sync to a third-party host.
@@ -6,17 +8,17 @@ Built with [MyGo](https://github.com/egoist/mygo) native UI in pure Go — no we
 
 ## Features
 
-- **Describe → Review → Play or Sync.** A chat brief turns your request into a server spec, then a plan card shows exactly what will be installed, generated, and configured before anything runs.
-- **Plugin research.** Searches Modrinth (Paper, Fabric, NeoForge) and Hangar (Paper) and gives the AI compatibility, freshness, popularity, licensing, and server-side facts to weigh. Every choice includes a reason and rejected alternatives.
-- **Generated plugins/mods.** When no catalog item fits, the AI can write a Paper plugin, Fabric mod, or NeoForge mod from a scaffolded Gradle project, compile it with a managed JDK, and repair build errors. Generated code is clearly marked and requires approval.
-- **The app does the heavy lifting.** Downloads, checksum verification, dependency resolution, Gradle builds, Java runtime setup, config validation, backups, and server processes are deterministic Go code — the model only decides and edits files.
-- **Local Play.** Start/stop the server, follow the console, send commands, and see the LAN address. EULA acceptance is explicit and never automatic.
-- **Hosting sync.**
+- <img src="website/icons/chat.svg" width="20" height="20" alt=""> **Describe → Review → Play or Sync.** A chat brief turns your request into a server spec, then a plan card shows exactly what will be installed, generated, and configured before anything runs.
+- <img src="website/icons/search.svg" width="20" height="20" alt=""> **Plugin research.** Searches Modrinth (Paper, Fabric, NeoForge) and Hangar (Paper) and gives the AI compatibility, freshness, popularity, licensing, and server-side facts to weigh. Every choice includes a reason and rejected alternatives.
+- <img src="website/icons/generate.svg" width="20" height="20" alt=""> **Generated plugins/mods.** When no catalog item fits, the AI can write a Paper plugin, Fabric mod, or NeoForge mod from a scaffolded Gradle project, compile it with a managed JDK, and repair build errors. Generated code is clearly marked and requires approval.
+- <img src="website/icons/local.svg" width="20" height="20" alt=""> **The app does the heavy lifting.** Downloads, checksum verification, dependency resolution, Gradle builds, Java runtime setup, config validation, backups, and server processes are deterministic Go code — the model only decides and edits files.
+- <img src="website/icons/play.svg" width="20" height="20" alt=""> **Local Play.** Start/stop the server, follow the console, send commands, and see the LAN address. EULA acceptance is explicit and never automatic.
+- <img src="website/icons/sync.svg" width="20" height="20" alt=""> **Hosting sync.**
   - **Calagopus panel** via its client API: uploads changed files (with resumable uploads for large files), restarts the server, checks startup, and rolls back automatically on failure.
   - **SFTP** for any host with file access: uploads only changed files and guides you to restart in the host panel.
   - **Manual ZIP** for hosts like Aternos or unknown panels: produces a small update ZIP and rollback ZIP with exact steps.
-- **Safe incremental sync.** Only managed files are synced (server software, plugin/mod jars, `server.properties`, edited configs). Worlds, logs, caches, and player data are never touched. A manifest diff means later syncs upload only what changed.
-- **BYOK AI provider.** Any OpenAI-compatible chat API with tool calling. After pasting an API key, CommandBlock loads the provider's model list (with manual entry fallback). Keys live in the OS credential store via `mygo.Secrets`.
+- <img src="website/icons/shield.svg" width="20" height="20" alt=""> **Safe incremental sync.** Only managed files are synced (server software, plugin/mod jars, `server.properties`, edited configs). Worlds, logs, caches, and player data are never touched. A manifest diff means later syncs upload only what changed.
+- <img src="website/icons/key.svg" width="20" height="20" alt=""> **BYOK AI provider.** Any OpenAI-compatible chat API with tool calling. After pasting an API key, CommandBlock loads the provider's model list (with manual entry fallback). Keys live in the OS credential store via `mygo.Secrets`.
 
 ## Requirements
 

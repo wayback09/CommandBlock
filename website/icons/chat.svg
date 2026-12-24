@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="64" height="64" shape-rendering="crispEdges" role="img" aria-label="Describe your server">
+  <path fill="#082f2c" d="M1 1h14v1h-14zM0 2h1v9h-1zM15 2h1v9h-1zM1 11h4v1h-4zM7 11h8v1h-8zM4 12h1v3h-1zM7 12h1v1h-1zM6 13h1v1h-1zM5 14h1v1h-1z"/>
+  <path fill="#b8efe3" d="M1 2h13v1h-13zM1 3h1v7h-1z"/>
+  <path fill="#6fc7b5" d="M14 2h1v1h-1zM2 3h12v2h-12zM2 5h1v5h-1zM5 5h2v5h-2zM9 5h2v5h-2zM13 5h1v5h-1zM3 8h2v2h-2zM7 8h2v2h-2zM11 8h2v2h-2zM1 10h1v1h-1zM5 11h1v3h-1z"/>
+  <path fill="#2f8f82" d="M14 3h1v8h-1zM2 10h12v1h-12zM6 11h1v2h-1z"/>
+  <path fill="#f2f7f5" d="M3 5h2v2h-2zM7 5h2v2h-2zM11 5h2v2h-2z"/>
+  <path fill="#0d4f4b" d="M3 7h2v1h-2zM7 7h2v1h-2zM11 7h2v1h-2z"/>
+</svg>

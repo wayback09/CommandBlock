@@ -133,20 +133,8 @@ button { font: inherit; color: inherit; }
   position: relative;
 }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; }
-.brand-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: var(--primary);
-  color: var(--on-primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-.brand-mark-sm { width: 24px; height: 24px; border-radius: 7px; font-size: 10px; }
+.brand-mark { width: 32px; height: 32px; flex-shrink: 0; }
+.brand-mark-sm { width: 24px; height: 24px; }
 .brand-name { font-size: 18px; letter-spacing: -0.01em; }
 
 .main-nav {
@@ -485,12 +473,11 @@ button { font: inherit; color: inherit; }
   box-shadow: var(--shadow-md);
 }
 .feature-icon {
-  width: 40px;
-  height: 40px;
+  width: 52px;
+  height: 52px;
   border-radius: 12px;
   background: var(--subtle);
   border: 1px solid var(--border);
-  color: var(--primary);
   display: flex;
   align-items: center;
   justify-content: center;
