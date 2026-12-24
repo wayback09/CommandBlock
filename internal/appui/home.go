@@ -69,7 +69,7 @@ func (a *App) homeHero(r *ui.Route) {
 			ui.Dynamic(func() {
 				ps := a.projects.Get()
 				if len(ps) == 0 {
-					a.heroTop("AI ready to build", "Start your first Minecraft server",
+					a.heroTop("AI ready to build", "Build your first server",
 						"Describe the server you want in plain language. CommandBlock plans it, builds it, and keeps it synced with your host.",
 						"Paper · Fabric · NeoForge")
 					ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
