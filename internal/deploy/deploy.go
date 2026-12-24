@@ -206,24 +206,25 @@ func (m *Manager) snapshotBefore(ctx context.Context, projectID string, adapter 
 		func() {
 			defer func() {
 				tmp.Close()
-				if !ok {
-					os.Remove(name)
-				}
+				os.Remove(name) // unless it was moved into place
 			}()
 			derr := adapter.Download(ctx, rel, tmp)
 			if derr != nil {
 				if isNotFoundError(derr) {
 					ok = true // nothing to back up
-					os.Remove(name)
 					return
 				}
 				err = derr
 				return
 			}
-			ok = true
-			if rerr := os.Rename(name, dst); rerr != nil {
-				err = rerr
+			// Windows cannot rename a file that is still open.
+			if err = tmp.Close(); err != nil {
+				return
 			}
+			if err = os.Rename(name, dst); err != nil {
+				return
+			}
+			ok = true
 		}()
 		if err != nil {
 			return downloaded, err

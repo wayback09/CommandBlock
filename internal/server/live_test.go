@@ -37,7 +37,7 @@ func TestRealPaperStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	java, err := rt.ensureManaged(ctx, "jre", sw.JavaMajor, nil)
+	java, err := rt.ensureManaged(ctx, "jre", sw.JavaMajor, nil) // not one that is already installed
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,9 @@ import (
 )
 
 func TestRequestsAreLoggedWithoutCredentials(t *testing.T) {
-	if err := applog.Init(t.TempDir()); err != nil {
+	dir := t.TempDir()
+	t.Cleanup(applog.Close)
+	if err := applog.Init(dir); err != nil {
 		t.Fatal(err)
 	}
 	defer applog.Close()

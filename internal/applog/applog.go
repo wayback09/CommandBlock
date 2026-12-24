@@ -57,6 +57,7 @@ func Init(dir string) error {
 func Close() {
 	mu.Lock()
 	defer mu.Unlock()
+	_ = debug.SetCrashOutput(nil, debug.CrashOptions{}) // lets go of crash.log
 	if file != nil {
 		file.Close()
 		file = nil

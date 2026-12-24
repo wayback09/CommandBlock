@@ -10,6 +10,7 @@ import (
 
 func TestSecretsNeverReachTheFile(t *testing.T) {
 	dir := t.TempDir()
+	t.Cleanup(Close)
 	if err := Init(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +39,7 @@ func TestRotationKeepsLogsBounded(t *testing.T) {
 	defer func(old int64) { maxSize = old }(maxSize)
 	maxSize = 64 << 10
 	dir := t.TempDir()
+	t.Cleanup(Close)
 	if err := Init(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +61,7 @@ func TestRotationKeepsLogsBounded(t *testing.T) {
 
 func TestStatusSkipsRepeats(t *testing.T) {
 	dir := t.TempDir()
+	t.Cleanup(Close)
 	_ = Init(dir)
 	defer Close()
 	for range 5 {

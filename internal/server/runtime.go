@@ -9,13 +9,18 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
+
+	"dev.servebuilder.app/internal/applog"
+	"dev.servebuilder.app/internal/netx"
 )
 
 type JavaRuntime struct {
@@ -29,6 +34,7 @@ type Runtime struct {
 	Root         string
 	Client       *http.Client
 	AdoptiumBase string
+	GitHubBase   string // where the same files are when Adoptium's own service is down
 	GOOS         string
 	GOARCH       string
 	RunCommand   func(ctx context.Context, name string, args ...string) ([]byte, error)
@@ -42,6 +48,7 @@ func NewRuntime(root string, client *http.Client) *Runtime {
 		Root:         root,
 		Client:       client,
 		AdoptiumBase: "https://api.adoptium.net/v3",
+		GitHubBase:   "https://github.com",
 		GOOS:         runtime.GOOS,
 		GOARCH:       runtime.GOARCH,
 		RunCommand: func(ctx context.Context, name string, args ...string) ([]byte, error) {
@@ -216,44 +223,120 @@ func adoptiumArch(goarch string) string {
 	return ""
 }
 
-func (r *Runtime) downloadManaged(ctx context.Context, kind string, major int, emit func(Progress)) (JavaRuntime, error) {
-	arch := adoptiumArch(r.GOARCH)
-	osName := adoptiumOS(r.GOOS)
+// javaPackage is one Java download.
+type javaPackage struct{ name, link, sum string }
+
+func (r *Runtime) findPackage(ctx context.Context, kind string, major int) (javaPackage, error) {
+	arch, osName := adoptiumArch(r.GOARCH), adoptiumOS(r.GOOS)
 	if arch == "" {
-		return JavaRuntime{}, fmt.Errorf("unsupported architecture %s", r.GOARCH)
+		return javaPackage{}, fmt.Errorf("unsupported architecture %s", r.GOARCH)
 	}
+	pkg, err := r.adoptiumPackage(ctx, kind, major, osName, arch)
+	if err == nil || ctx.Err() != nil || netx.Offline(err) {
+		return pkg, err
+	}
+	backup, backupErr := r.gitHubPackage(ctx, kind, major, osName, arch)
+	if backupErr != nil {
+		applog.Info("java", "backup source failed", "err", backupErr)
+		return javaPackage{}, err
+	}
+	applog.Info("java", "using the backup source", "err", err)
+	return backup, nil
+}
+
+func (r *Runtime) adoptiumPackage(ctx context.Context, kind string, major int, osName, arch string) (javaPackage, error) {
 	u := fmt.Sprintf("%s/assets/feature_releases/%d/ga?architecture=%s&image_type=%s&os=%s&vendor=eclipse&page_size=5&page=0",
 		strings.TrimRight(r.AdoptiumBase, "/"), major, arch, kind, osName)
 	var releases []adoptiumRelease
 	if err := GetJSON(ctx, r.Client, u, &releases); err != nil {
-		return JavaRuntime{}, err
+		return javaPackage{}, err
 	}
-	var chosen *adoptiumBinary
-	for i := range releases {
-		for j := range releases[i].Binaries {
-			b := &releases[i].Binaries[j]
+	for _, rel := range releases {
+		for _, b := range rel.Binaries {
 			if strings.EqualFold(b.OS, osName) && strings.EqualFold(b.Architecture, arch) &&
 				strings.EqualFold(b.ImageType, kind) && b.Package.Link != "" {
-				chosen = b
-				break
+				name := b.Package.Name
+				if name == "" {
+					name = path.Base(b.Package.Link)
+				}
+				return javaPackage{name, b.Package.Link, b.Package.Checksum}, nil
 			}
 		}
-		if chosen != nil {
-			break
-		}
 	}
-	if chosen == nil {
-		return JavaRuntime{}, fmt.Errorf("no Java %d build found for %s/%s", major, osName, arch)
+	return javaPackage{}, fmt.Errorf("no Java %d build found for %s/%s", major, osName, arch)
+}
+
+// gitHubPackage finds the newest release on Adoptium's GitHub pages. Those need
+// no API, which would limit how often one address may ask.
+func (r *Runtime) gitHubPackage(ctx context.Context, kind string, major int, osName, arch string) (javaPackage, error) {
+	repo := fmt.Sprintf("%s/adoptium/temurin%d-binaries/releases", strings.TrimRight(r.GitHubBase, "/"), major)
+	_, final, err := getText(ctx, r.Client, repo+"/latest")
+	if err != nil {
+		return javaPackage{}, err
+	}
+	tag := path.Base(final.Path)
+	version := temurinVersion(tag)
+	if version == "" {
+		return javaPackage{}, fmt.Errorf("unexpected Java release %q", tag)
+	}
+	ext := "tar.gz"
+	if osName == "windows" {
+		ext = "zip"
+	}
+	name := fmt.Sprintf("OpenJDK%dU-%s_%s_%s_hotspot_%s.%s", major, kind, arch, osName, version, ext)
+	link := repo + "/download/" + url.PathEscape(tag) + "/" + name
+	text, _, err := getText(ctx, r.Client, link+".sha256.txt")
+	if err != nil {
+		return javaPackage{}, err
+	}
+	sum, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	if len(sum) != 64 {
+		return javaPackage{}, fmt.Errorf("no checksum for %s", name)
+	}
+	return javaPackage{name, link, sum}, nil
+}
+
+// temurinVersion turns a release tag into the version in its file names:
+// jdk-25.0.5+2 into 25.0.5_2, and jdk8u514-b01 into 8u514b01.
+func temurinVersion(tag string) string {
+	if v, ok := strings.CutPrefix(tag, "jdk-"); ok {
+		return strings.ReplaceAll(v, "+", "_")
+	}
+	if v, ok := strings.CutPrefix(tag, "jdk8u"); ok {
+		return "8u" + strings.ReplaceAll(v, "-", "")
+	}
+	return ""
+}
+
+// getText reads a small page, and returns the address it ended up at.
+func getText(ctx context.Context, client *http.Client, link string) (string, *url.URL, error) {
+	req, err := newRequest(ctx, link)
+	if err != nil {
+		return "", nil, err
+	}
+	resp, err := netx.Get(client, req)
+	if err != nil {
+		return "", nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", nil, fmt.Errorf("GET %s: HTTP %d", link, resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+	return string(body), resp.Request.URL, err
+}
+
+func (r *Runtime) downloadManaged(ctx context.Context, kind string, major int, emit func(Progress)) (JavaRuntime, error) {
+	pkg, err := r.findPackage(ctx, kind, major)
+	if err != nil {
+		return JavaRuntime{}, err
 	}
 	if err := os.MkdirAll(filepath.Join(r.Root, "cache"), 0o755); err != nil {
 		return JavaRuntime{}, err
 	}
-	archiveName := chosen.Package.Name
-	if archiveName == "" {
-		archiveName = filepath.Base(chosen.Package.Link)
-	}
+	archiveName := pkg.name
 	archivePath := filepath.Join(r.Root, "cache", archiveName)
-	if err := DownloadFile(ctx, r.Client, chosen.Package.Link, archivePath, chosen.Package.Checksum, "", func(p Progress) {
+	if err := DownloadFile(ctx, r.Client, pkg.link, archivePath, pkg.sum, "", func(p Progress) {
 		p.Stage, p.Message = "java", fmt.Sprintf("Java %d%s", major, strings.TrimPrefix(p.Message, archiveName))
 		emit(p)
 	}); err != nil {
