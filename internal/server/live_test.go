@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -45,11 +46,10 @@ func TestRealPaperStarts(t *testing.T) {
 	if err := FetchVanilla(ctx, client, dir, st.LaunchFile, nil); err != nil {
 		t.Fatal(err)
 	}
-	rep, err := RunCheck(ctx, dir, java.JavaPath, st, 1024, 4*time.Minute, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(rep.LogExcerpt, "agree to the EULA") {
-		t.Fatalf("Paper did not get as far as the EULA:\n%s", rep.LogExcerpt)
+	cmd := exec.CommandContext(ctx, java.JavaPath, "-Xmx1024M", "-jar", st.LaunchFile, "nogui")
+	cmd.Dir, cmd.Env = dir, envWith(java.JavaPath)
+	out, err := cmd.CombinedOutput()
+	if !strings.Contains(string(out), "agree to the EULA") {
+		t.Fatalf("Paper did not get as far as the EULA: %v\n%s", err, tailLines(string(out), 60))
 	}
 }
