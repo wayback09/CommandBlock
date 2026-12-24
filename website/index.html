@@ -13,6 +13,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    // Set the theme before the page is drawn, so it does not flash.
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem("cb-theme"); } catch (e) {}
+      if (saved !== "light" && saved !== "dark") saved = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", saved);
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -54,8 +63,8 @@
       <div class="hero-glow" aria-hidden="true"></div>
       <div class="container hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow"><span class="eyebrow-dot"></span> Native Go desktop app · Pure Go UI</p>
-          <h1>Minecraft servers,<br><span class="accent-text">built by AI.</span></h1>
+          <p class="eyebrow"><span class="eyebrow-dot"></span> Free and open source desktop app</p>
+          <h1>Minecraft servers, <br><span class="accent-text">built by AI.</span></h1>
           <p class="lead">
             Describe the server you want in plain language. CommandBlock researches Modrinth and Hangar,
             weighs the options, writes missing plugins, configures everything, tests startup, and keeps it
@@ -72,58 +81,10 @@
           </ul>
         </div>
 
-        <div class="hero-visual" aria-label="CommandBlock app preview">
+        <div class="hero-visual">
           <div class="app-window">
-            <div class="app-chrome">
-              <div class="app-brand">
-                <img class="brand-mark brand-mark-sm" src="icons/logo.svg" alt="" width="24" height="24">
-                <span>CommandBlock</span>
-              </div>
-              <div class="app-nav">
-                <span class="app-nav-item active">Servers</span>
-                <span class="app-nav-item">Settings</span>
-              </div>
-              <span class="app-new">New server</span>
-            </div>
-            <div class="app-body">
-              <div class="app-hero">
-                <div class="app-pill"><span class="app-dot"></span> Ready</div>
-                <div class="app-hero-row">
-                  <div>
-                    <h3>Emerald SMP</h3>
-                    <p>Paper 1.21.4 · 4096 MB RAM · up to 20 players</p>
-                  </div>
-                  <span class="app-addr">localhost:25565</span>
-                </div>
-                <div class="app-hero-actions">
-                  <span class="app-btn app-btn-light">Open server</span>
-                  <span class="app-btn app-btn-dark">Ask AI</span>
-                </div>
-              </div>
-              <div class="app-panel">
-                <h4>Quick-start a server</h4>
-                <p>Launch a fresh AI-planned world from a preset.</p>
-                <div class="app-recipe"><span>Cozy Vanilla+ SMP</span><code>Paper 1.21.4</code></div>
-                <div class="app-recipe"><span>Modded Adventure Pack</span><code>Fabric 1.21.4</code></div>
-              </div>
-              <div class="app-list">
-                <div class="app-list-head"><span>All environments</span><code>2 servers</code></div>
-                <div class="app-row">
-                  <div>
-                    <strong>Emerald SMP <span class="tag tag-ready">Ready</span></strong>
-                    <code>Paper 1.21.4 · Updated 12m ago</code>
-                  </div>
-                  <div class="app-row-actions"><span class="app-btn-sm">Chat</span><span class="app-btn-sm app-btn-primary">Open</span></div>
-                </div>
-                <div class="app-row">
-                  <div>
-                    <strong>Redstone Lab <span class="tag tag-review">Review</span></strong>
-                    <code>Fabric 1.21.4 · Updated 2h ago</code>
-                  </div>
-                  <div class="app-row-actions"><span class="app-btn-sm">Chat</span><span class="app-btn-sm app-btn-primary">Open</span></div>
-                </div>
-              </div>
-            </div>
+<img class="shot-light" src="screenshots/home-light.png" width="920" height="600" alt="CommandBlock home screen with two servers" loading="lazy">
+<img class="shot-dark" src="screenshots/home-dark.png" width="920" height="600" alt="CommandBlock home screen with two servers" loading="lazy">
           </div>
         </div>
       </div>
@@ -163,7 +124,7 @@
               <img src="icons/test.svg" alt="" width="32" height="32">
             </div>
             <h3>Test before you play</h3>
-            <p>CommandBlock starts the server once, watches startup and logs, generates default plugin configs, and repairs issues. EULA acceptance is always an explicit click — never automatic.</p>
+            <p>CommandBlock starts the server, watches it load, and has the AI fix problems it finds before you play. EULA acceptance is always an explicit click — never automatic.</p>
           </article>
           <article class="feature-card reveal">
             <div class="feature-icon">
@@ -177,7 +138,28 @@
               <img src="icons/key.svg" alt="" width="32" height="32">
             </div>
             <h3>Bring your own AI</h3>
-            <p>Use any OpenAI-compatible endpoint and key, stored in your OS credential store. Paste a key and CommandBlock loads the provider's models so you can pick one — or type a custom model.</p>
+            <p>Use any OpenAI-compatible endpoint and key, stored in your OS credential store. Pick a model from the provider's list or type your own. Each provider keeps its own key.</p>
+          </article>
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <img src="icons/chat.svg" alt="" width="32" height="32">
+            </div>
+            <h3>Live progress</h3>
+            <p>See each build step, every AI action, and download speed and time left as it happens.</p>
+          </article>
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <img src="icons/play.svg" alt="" width="32" height="32">
+            </div>
+            <h3>Made for shaky internet</h3>
+            <p>Downloads carry on from where they stopped, and AI requests wait for your connection to come back.</p>
+          </article>
+          <article class="feature-card reveal">
+            <div class="feature-icon">
+              <img src="icons/shield.svg" alt="" width="32" height="32">
+            </div>
+            <h3>Easy to undo and debug</h3>
+            <p>Deleted servers go to your system trash. An activity log records what the app did, with keys and passwords removed.</p>
           </article>
         </div>
 
@@ -232,6 +214,36 @@
       </div>
     </section>
 
+    <section class="section" id="see-it">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">See it work</p>
+          <h2>You always know what it is doing.</h2>
+          <p class="section-lead">These are real screens from the app, with example servers.</p>
+        </div>
+        <div class="shot-row reveal">
+          <div class="shot-copy">
+            <h3>Check the plan first</h3>
+            <p>Every plugin comes with its version, where it is from and why it was picked. Anything the AI writes itself is clearly marked. Nothing is installed until you approve.</p>
+          </div>
+          <div class="app-window">
+<img class="shot-light" src="screenshots/plan-light.png" width="920" height="860" alt="A server plan listing each plugin with the reason it was picked" loading="lazy">
+<img class="shot-dark" src="screenshots/plan-dark.png" width="920" height="860" alt="A server plan listing each plugin with the reason it was picked" loading="lazy">
+          </div>
+        </div>
+        <div class="shot-row shot-row-flip reveal">
+          <div class="shot-copy">
+            <h3>Watch it build</h3>
+            <p>A live checklist shows each step, every file the AI reads or edits, and how far along downloads are. Press Stop whenever you like.</p>
+          </div>
+          <div class="app-window">
+<img class="shot-light" src="screenshots/build-light.png" width="920" height="760" alt="A build in progress with a checklist and progress bars" loading="lazy">
+<img class="shot-dark" src="screenshots/build-dark.png" width="920" height="760" alt="A build in progress with a checklist and progress bars" loading="lazy">
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="section" id="hosting">
       <div class="container hosting-grid">
         <div class="hosting-copy">
@@ -278,9 +290,8 @@
           <p class="section-lead">CommandBlock is a single pure-Go binary built with MyGo native UI — no webview, no Electron, no cgo. Clone it, build it, and point it at your AI provider.</p>
           <div class="download-actions">
             <a class="btn btn-primary btn-lg" href="https://github.com/wayback09/CommandBlock" target="_blank" rel="noreferrer">View source on GitHub</a>
-            <a class="btn btn-outline btn-lg" href="https://github.com/wayback09/CommandBlock/releases" target="_blank" rel="noreferrer">Releases</a>
           </div>
-          <p class="download-note">Linux packages (.deb, .rpm, tar.gz, PKGBUILD) are produced locally by <code>go tool mygo build</code>.</p>
+          <p class="download-note">There is no ready-made download yet, so you build it yourself. You need Go 1.27.3 or newer. On Linux you also need GTK 4 and a graphics driver with Vulkan.</p>
         </div>
         <div class="terminal-card">
           <div class="terminal-head">
@@ -318,6 +329,14 @@
             <div class="faq-answer"><p>Minecraft Java Edition: Paper for plugins, plus Fabric and NeoForge for mods. Plugin discovery covers Modrinth and Hangar (Paper-only).</p></div>
           </details>
           <details class="faq-item">
+            <summary>Which AI providers work?</summary>
+            <div class="faq-answer"><p>Any provider with an OpenAI-compatible API and a model that supports tool calling. Free models can work, but they often have tight usage limits or are busy.</p></div>
+          </details>
+          <details class="faq-item">
+            <summary>What happens if my internet drops?</summary>
+            <div class="faq-answer"><p>Downloads continue from where they stopped. If the connection goes while the AI is working, CommandBlock waits up to five minutes for it to come back before giving up.</p></div>
+          </details>
+          <details class="faq-item">
             <summary>Does it sync my world or player data?</summary>
             <div class="faq-answer"><p>No. CommandBlock only syncs files it manages — server software, plugin/mod jars, <code>server.properties</code>, and edited configs. Worlds, logs, caches, and player data are excluded.</p></div>
           </details>
@@ -327,7 +346,7 @@
           </details>
           <details class="faq-item">
             <summary>Do I need Java or Gradle installed?</summary>
-            <div class="faq-answer"><p>No. CommandBlock detects a compatible Java runtime or downloads a managed Temurin JDK, and uses a cached Gradle distribution to compile generated plugins/mods.</p></div>
+            <div class="faq-answer"><p>No. CommandBlock uses a suitable Java if you have one and downloads it if you do not. The larger Java tools and Gradle are only fetched when the AI writes a plugin or mod.</p></div>
           </details>
           <details class="faq-item">
             <summary>What about generated plugins and the Minecraft EULA?</summary>
@@ -361,7 +380,6 @@
         <div>
           <h3>Project</h3>
           <a href="https://github.com/wayback09/CommandBlock" target="_blank" rel="noreferrer">GitHub</a>
-          <a href="https://github.com/wayback09/CommandBlock/releases" target="_blank" rel="noreferrer">Releases</a>
           <a href="https://github.com/egoist/mygo" target="_blank" rel="noreferrer">MyGo</a>
         </div>
       </div>
