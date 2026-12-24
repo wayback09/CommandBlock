@@ -40,37 +40,4 @@
       }
     });
   }
-
-  var copyButton = document.getElementById("copy-command");
-  if (copyButton) {
-    copyButton.addEventListener("click", function () {
-      var command = copyButton.getAttribute("data-command") || "";
-      var original = copyButton.textContent;
-      function done(ok) {
-        copyButton.textContent = ok ? "Copied" : "Copy failed";
-        setTimeout(function () { copyButton.textContent = original; }, 1800);
-      }
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(command).then(function () { done(true); }, function () { done(false); });
-      } else {
-        done(false);
-      }
-    });
-  }
-
-  var revealed = document.querySelectorAll(".reveal");
-  if (!revealed.length) return;
-  if (!("IntersectionObserver" in window) || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
-    revealed.forEach(function (el) { el.classList.add("is-visible"); });
-    return;
-  }
-  var observer = new IntersectionObserver(function (entries) {
-    entries.forEach(function (entry) {
-      if (entry.isIntersecting) {
-        entry.target.classList.add("is-visible");
-        observer.unobserve(entry.target);
-      }
-    });
-  }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
-  revealed.forEach(function (el) { observer.observe(el); });
 })();
