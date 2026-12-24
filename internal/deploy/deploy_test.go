@@ -36,7 +36,7 @@ func newFake(kind model.HostKind) *fakeAdapter {
 	return &fakeAdapter{kind: kind, cap: cap, remote: map[string][]byte{}}
 }
 
-func (f *fakeAdapter) Kind() model.HostKind              { return f.kind }
+func (f *fakeAdapter) Kind() model.HostKind               { return f.kind }
 func (f *fakeAdapter) Capabilities() hosting.Capabilities { return f.cap }
 func (f *fakeAdapter) Test(ctx context.Context) error     { return nil }
 func (f *fakeAdapter) Close() error                       { return nil }
@@ -422,9 +422,9 @@ func TestInterruptedJournalRecovery(t *testing.T) {
 	fake.remote["plugins/half.jar"] = []byte("partial")
 	j := &Journal{
 		TargetID: "host1", Revision: 2, Phase: PhaseUploaded, Adapter: model.HostCalagopus,
-		Previous: state.Deployed.Clone(),
-		New:      managed.Clone(),
-		Diff:     model.Diff{Add: []model.Change{{Path: "plugins/half.jar", Kind: model.ChangeAdd, New: managed["server.properties"]}}},
+		Previous:     state.Deployed.Clone(),
+		New:          managed.Clone(),
+		Diff:         model.Diff{Add: []model.Change{{Path: "plugins/half.jar", Kind: model.ChangeAdd, New: managed["server.properties"]}}},
 		CreatedPaths: []string{"plugins/half.jar"},
 		BeforeDir:    "snapshots/host1/2/before",
 	}

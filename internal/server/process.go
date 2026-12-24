@@ -21,12 +21,12 @@ import (
 )
 
 type ServerStatus struct {
-	Running   bool         `json:"running"`
-	Starting  bool         `json:"starting"`
-	Ready     bool         `json:"ready"`
-	ExitCode  *int         `json:"exit_code,omitempty"`
-	LastError string       `json:"last_error,omitempty"`
-	StartedAt time.Time    `json:"started_at,omitempty"`
+	Running   bool      `json:"running"`
+	Starting  bool      `json:"starting"`
+	Ready     bool      `json:"ready"`
+	ExitCode  *int      `json:"exit_code,omitempty"`
+	LastError string    `json:"last_error,omitempty"`
+	StartedAt time.Time `json:"started_at,omitempty"`
 }
 
 type Runner struct {
@@ -85,16 +85,6 @@ func envWith(javaPath string) []string {
 	out = append(out, "JAVA_HOME="+javaHome)
 	out = append(out, pathKey+"="+binDir+sep+oldPath)
 	return out
-}
-
-func (r *Runner) setStatus(fn func(*ServerStatus)) {
-	r.mu.Lock()
-	fn(&r.status)
-	st := r.status
-	r.mu.Unlock()
-	if r.onStatus != nil {
-		r.onStatus(st)
-	}
 }
 
 func (r *Runner) Start(dir, javaPath string, sw model.SoftwareState, memoryMB int) error {
@@ -395,13 +385,13 @@ const stopGrace = 60 * time.Second
 var timeoutGrace = 30 * time.Second
 
 type CheckReport struct {
-	Ready     bool     `json:"ready"`
-	TimedOut  bool     `json:"timed_out"`
-	ExitCode  *int     `json:"exit_code,omitempty"`
-	Duration  float64  `json:"duration_seconds"`
-	Errors    []string `json:"errors,omitempty"`
-	Warnings  []string `json:"warnings,omitempty"`
-	LogExcerpt string  `json:"log_excerpt,omitempty"`
+	Ready      bool     `json:"ready"`
+	TimedOut   bool     `json:"timed_out"`
+	ExitCode   *int     `json:"exit_code,omitempty"`
+	Duration   float64  `json:"duration_seconds"`
+	Errors     []string `json:"errors,omitempty"`
+	Warnings   []string `json:"warnings,omitempty"`
+	LogExcerpt string   `json:"log_excerpt,omitempty"`
 }
 
 func RunCheck(ctx context.Context, dir, javaPath string, sw model.SoftwareState, memoryMB int, readyTimeout time.Duration, onLine func(string)) (CheckReport, error) {

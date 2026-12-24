@@ -28,30 +28,30 @@ const (
 var ErrAwaitingConfirmation = errors.New("the previous sync is waiting for you to confirm that the server restarted")
 
 type State struct {
-	TargetID string           `json:"target_id"`
-	Target   model.HostTarget `json:"target"`
-	Deployed model.Manifest   `json:"deployed"`
-	Revision int              `json:"revision"`
-	History  []model.Revision `json:"history"`
-	LastStatus string         `json:"last_status,omitempty"`
+	TargetID   string           `json:"target_id"`
+	Target     model.HostTarget `json:"target"`
+	Deployed   model.Manifest   `json:"deployed"`
+	Revision   int              `json:"revision"`
+	History    []model.Revision `json:"history"`
+	LastStatus string           `json:"last_status,omitempty"`
 }
 
 type Journal struct {
-	TargetID      string          `json:"target_id"`
-	Revision      int             `json:"revision"`
-	StartedAt     time.Time       `json:"started_at"`
-	Phase         string          `json:"phase"`
-	Adapter       model.HostKind  `json:"adapter"`
-	Previous      model.Manifest  `json:"previous"`
-	New           model.Manifest  `json:"new"`
-	Diff          model.Diff      `json:"diff"`
-	BeforeDir     string          `json:"before_dir,omitempty"`
-	BeforeZip     string          `json:"before_zip,omitempty"`
-	BeforeFiles   []string        `json:"before_files,omitempty"`
-	CreatedPaths  []string        `json:"created_paths,omitempty"`
-	BundleZip     string          `json:"bundle_zip,omitempty"`
-	NewDir        string          `json:"new_dir,omitempty"`
-	Message       string          `json:"message,omitempty"`
+	TargetID     string         `json:"target_id"`
+	Revision     int            `json:"revision"`
+	StartedAt    time.Time      `json:"started_at"`
+	Phase        string         `json:"phase"`
+	Adapter      model.HostKind `json:"adapter"`
+	Previous     model.Manifest `json:"previous"`
+	New          model.Manifest `json:"new"`
+	Diff         model.Diff     `json:"diff"`
+	BeforeDir    string         `json:"before_dir,omitempty"`
+	BeforeZip    string         `json:"before_zip,omitempty"`
+	BeforeFiles  []string       `json:"before_files,omitempty"`
+	CreatedPaths []string       `json:"created_paths,omitempty"`
+	BundleZip    string         `json:"bundle_zip,omitempty"`
+	NewDir       string         `json:"new_dir,omitempty"`
+	Message      string         `json:"message,omitempty"`
 }
 
 type Manager struct {

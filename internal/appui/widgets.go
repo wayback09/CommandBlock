@@ -56,7 +56,7 @@ var (
 		s.Padding(12, 14), s.Radius(12), s.Gap(6), s.MinWidth(0),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Warning),
 	)
-	warnCardStyle = s.Of(cardStyle, s.BorderColor(s.Palette.Warning))
+	warnCardStyle  = s.Of(cardStyle, s.BorderColor(s.Palette.Warning))
 	errBannerStyle = s.Of(
 		s.Padding(10, 12), s.Radius(12), s.Gap(4), s.MinWidth(0),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Danger),
@@ -124,7 +124,7 @@ var (
 		s.Radius(8), s.Padding(6, 12), s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.Danger),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.Danger)),
 	)
-	dangerButtonStyle = s.Of(cardDangerButtonStyle, s.BorderColor(s.Palette.Danger), s.FontWeight(s.Semibold))
+	dangerButtonStyle        = s.Of(cardDangerButtonStyle, s.BorderColor(s.Palette.Danger), s.FontWeight(s.Semibold))
 	cardSecondaryButtonStyle = s.Of(
 		s.Background(s.Transparent), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Radius(8), s.Padding(6, 12), s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text),
@@ -211,18 +211,6 @@ func nordicMintDarkTheme() *ui.Theme {
 	return &t
 }
 
-func phaseLabel(phase string) string {
-	switch phase {
-	case model.PhaseDraft:
-		return "Describing"
-	case model.PhasePlanned:
-		return "Plan ready"
-	case model.PhaseReady:
-		return "Ready"
-	}
-	return "In progress"
-}
-
 func loaderLabel(l model.Loader) string {
 	if l.Valid() {
 		return l.Label()
@@ -265,10 +253,6 @@ func localIP() string {
 		}
 	}
 	return ""
-}
-
-func monoText(text string) ui.Element {
-	return ui.Text(text).Style(bodyStyle, s.LineHeight(1.3))
 }
 
 func pickPreferredModel(list []string) string {

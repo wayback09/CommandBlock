@@ -6,19 +6,19 @@ import (
 
 func templateVars(slug, name, platform, mcVersion, loaderVersion, apiVersion, apiMinor, javaVersion, nextMC string) map[string]string {
 	return map[string]string{
-		"{{SLUG}}":          slug,
-		"{{NAME}}":          name,
-		"{{NAME_YAML}}":     yamlSingleQuote(name),
-		"{{NAME_JSON}}":     jsonEscape(name),
-		"{{PACKAGE}}":       "dev.commandblock.generated",
-		"{{CLASS}}":         className(slug, platform),
-		"{{JAVA}}":          javaVersion,
-		"{{API_VERSION}}":   apiVersion,
-		"{{API_MINOR}}":     apiMinor,
-		"{{MC}}":            mcVersion,
-		"{{NEXT_MC}}":       nextMC,
-		"{{LOADER}}":        loaderVersion,
-		"{{NEOFORGE}}":      loaderVersion,
+		"{{SLUG}}":           slug,
+		"{{NAME}}":           name,
+		"{{NAME_YAML}}":      yamlSingleQuote(name),
+		"{{NAME_JSON}}":      jsonEscape(name),
+		"{{PACKAGE}}":        "dev.commandblock.generated",
+		"{{CLASS}}":          className(slug, platform),
+		"{{JAVA}}":           javaVersion,
+		"{{API_VERSION}}":    apiVersion,
+		"{{API_MINOR}}":      apiMinor,
+		"{{MC}}":             mcVersion,
+		"{{NEXT_MC}}":        nextMC,
+		"{{LOADER}}":         loaderVersion,
+		"{{NEOFORGE}}":       loaderVersion,
 		"{{NEOFORGE_MAJOR}}": neoForgeMajor(loaderVersion),
 	}
 }

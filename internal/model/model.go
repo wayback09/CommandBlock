@@ -67,20 +67,20 @@ func (s ServerSoftware) Retired() bool {
 }
 
 type ServerSpec struct {
-	Name        string   `json:"name"`
-	MCVersion   string   `json:"mc_version"`
-	Loader      Loader   `json:"loader"`
-	MaxPlayers  int      `json:"max_players"`
-	MemoryMB    int      `json:"memory_mb"`
-	Difficulty  string   `json:"difficulty"`
-	Gamemode    string   `json:"gamemode"`
-	PvP         bool     `json:"pvp"`
-	OnlineMode  bool     `json:"online_mode"`
-	MOTD        string   `json:"motd"`
-	Port        int      `json:"port"`
-	Features    []string `json:"features"`
-	Notes       string   `json:"notes"`
-	HostIntent  string   `json:"host_intent"`
+	Name       string   `json:"name"`
+	MCVersion  string   `json:"mc_version"`
+	Loader     Loader   `json:"loader"`
+	MaxPlayers int      `json:"max_players"`
+	MemoryMB   int      `json:"memory_mb"`
+	Difficulty string   `json:"difficulty"`
+	Gamemode   string   `json:"gamemode"`
+	PvP        bool     `json:"pvp"`
+	OnlineMode bool     `json:"online_mode"`
+	MOTD       string   `json:"motd"`
+	Port       int      `json:"port"`
+	Features   []string `json:"features"`
+	Notes      string   `json:"notes"`
+	HostIntent string   `json:"host_intent"`
 }
 
 func (s *ServerSpec) ApplyDefaults() {
@@ -210,17 +210,17 @@ const (
 )
 
 type Plan struct {
-	ID            string           `json:"id"`
-	Revision      int              `json:"revision"`
-	Spec          ServerSpec       `json:"spec"`
+	ID             string          `json:"id"`
+	Revision       int             `json:"revision"`
+	Spec           ServerSpec      `json:"spec"`
 	ServerSoftware ServerSoftware  `json:"server_software"`
-	Installs      []InstallItem    `json:"installs"`
-	Generated     []GeneratedItem  `json:"generated"`
-	ConfigIntents []ConfigIntent   `json:"config_intents"`
-	Notes         []string         `json:"notes"`
-	Alternatives  []Alternative    `json:"alternatives,omitempty"`
-	CreatedAt     time.Time        `json:"created_at"`
-	ApprovedAt    *time.Time       `json:"approved_at,omitempty"`
+	Installs       []InstallItem   `json:"installs"`
+	Generated      []GeneratedItem `json:"generated"`
+	ConfigIntents  []ConfigIntent  `json:"config_intents"`
+	Notes          []string        `json:"notes"`
+	Alternatives   []Alternative   `json:"alternatives,omitempty"`
+	CreatedAt      time.Time       `json:"created_at"`
+	ApprovedAt     *time.Time      `json:"approved_at,omitempty"`
 }
 
 func (p *Plan) ItemCount() int {
@@ -267,19 +267,19 @@ func (h HostKind) Label() string {
 }
 
 type HostTarget struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	ProfileID     string   `json:"profile_id"`
-	Kind          HostKind `json:"kind"`
-	PanelURL      string   `json:"panel_url,omitempty"`
-	ServerID      string   `json:"server_id,omitempty"`
-	SFTPHost      string   `json:"sftp_host,omitempty"`
-	SFTPPort      int      `json:"sftp_port,omitempty"`
-	SFTPUser      string   `json:"sftp_user,omitempty"`
-	SFTPRoot      string   `json:"sftp_root,omitempty"`
-	PrivateKeyPath string  `json:"private_key_path,omitempty"`
-	RestartURL    string   `json:"restart_url,omitempty"`
-	ExportDir     string   `json:"export_dir,omitempty"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	ProfileID      string   `json:"profile_id"`
+	Kind           HostKind `json:"kind"`
+	PanelURL       string   `json:"panel_url,omitempty"`
+	ServerID       string   `json:"server_id,omitempty"`
+	SFTPHost       string   `json:"sftp_host,omitempty"`
+	SFTPPort       int      `json:"sftp_port,omitempty"`
+	SFTPUser       string   `json:"sftp_user,omitempty"`
+	SFTPRoot       string   `json:"sftp_root,omitempty"`
+	PrivateKeyPath string   `json:"private_key_path,omitempty"`
+	RestartURL     string   `json:"restart_url,omitempty"`
+	ExportDir      string   `json:"export_dir,omitempty"`
 }
 
 type RemoteFile struct {
@@ -298,11 +298,11 @@ const (
 )
 
 type Change struct {
-	Path string     `json:"path"`
-	Kind ChangeKind `json:"kind"`
+	Path string      `json:"path"`
+	Kind ChangeKind  `json:"kind"`
 	Old  ManagedFile `json:"old,omitempty"`
 	New  ManagedFile `json:"new,omitempty"`
-	Size int64      `json:"size"`
+	Size int64       `json:"size"`
 }
 
 type Diff struct {

@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -178,14 +177,6 @@ func PruneManagedJars(store *workspace.Store, projectID string, plan *model.Plan
 	}
 	sort.Strings(removed)
 	return removed, nil
-}
-
-func CleanDownloadName(name string) string {
-	name = filepath.Base(filepath.Clean(strings.ReplaceAll(name, "\\", "/")))
-	if name == "." || name == string(filepath.Separator) || name == "" {
-		return ""
-	}
-	return name
 }
 
 var ErrNothingToInstall = errors.New("no install items in plan")

@@ -43,9 +43,9 @@ func TestSeedAndSetProperties(t *testing.T) {
 
 func TestValidateConfig(t *testing.T) {
 	valid := map[string]string{
-		"plugins/a/config.yml":       "key: value\nlist:\n  - a\n  - b\n",
-		"plugins/a/config.json":      `{"enabled": true, "count": 3}`,
-		"plugins/a/config.toml":      "enabled = true\ncount = 3\n",
+		"plugins/a/config.yml":        "key: value\nlist:\n  - a\n  - b\n",
+		"plugins/a/config.json":       `{"enabled": true, "count": 3}`,
+		"plugins/a/config.toml":       "enabled = true\ncount = 3\n",
 		"plugins/a/config.properties": "key=value\nnumber: 5\n",
 	}
 	for rel, data := range valid {
@@ -54,9 +54,9 @@ func TestValidateConfig(t *testing.T) {
 		}
 	}
 	invalid := map[string]string{
-		"config.yml":  "key: [unterminated\n",
-		"config.json": `{"enabled": true`,
-		"config.toml": "enabled = \n",
+		"config.yml":        "key: [unterminated\n",
+		"config.json":       `{"enabled": true`,
+		"config.toml":       "enabled = \n",
 		"config.properties": "this line has no separator\n",
 	}
 	for rel, data := range invalid {

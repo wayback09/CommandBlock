@@ -43,11 +43,11 @@ func compactPlan(p *model.Plan) string {
 		Reason   string `json:"reason"`
 	}
 	out := struct {
-		Installs      []installOut              `json:"installs"`
-		Generated     []genOut                  `json:"generated"`
-		ConfigIntents []model.ConfigIntent      `json:"config_intents"`
-		Alternatives  []model.Alternative       `json:"alternatives,omitempty"`
-		Notes         []string                  `json:"notes,omitempty"`
+		Installs      []installOut         `json:"installs"`
+		Generated     []genOut             `json:"generated"`
+		ConfigIntents []model.ConfigIntent `json:"config_intents"`
+		Alternatives  []model.Alternative  `json:"alternatives,omitempty"`
+		Notes         []string             `json:"notes,omitempty"`
 	}{}
 	for _, it := range p.Installs {
 		out.Installs = append(out.Installs, installOut{

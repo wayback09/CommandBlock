@@ -21,18 +21,18 @@ var ErrEulaRequired = errors.New("the Minecraft EULA must be accepted before the
 
 func SeedServerProperties(spec model.ServerSpec) []byte {
 	values := map[string]string{
-		"allow-nether":        "true",
-		"difficulty":          spec.Difficulty,
+		"allow-nether":         "true",
+		"difficulty":           spec.Difficulty,
 		"enable-command-block": "false",
-		"gamemode":            spec.Gamemode,
-		"max-players":         strconv.Itoa(spec.MaxPlayers),
-		"motd":                spec.MOTD,
-		"online-mode":         strconv.FormatBool(spec.OnlineMode),
-		"pvp":                 strconv.FormatBool(spec.PvP),
-		"server-port":         strconv.Itoa(spec.Port),
-		"simulation-distance": "10",
-		"view-distance":       "10",
-		"white-list":          "false",
+		"gamemode":             spec.Gamemode,
+		"max-players":          strconv.Itoa(spec.MaxPlayers),
+		"motd":                 spec.MOTD,
+		"online-mode":          strconv.FormatBool(spec.OnlineMode),
+		"pvp":                  strconv.FormatBool(spec.PvP),
+		"server-port":          strconv.Itoa(spec.Port),
+		"simulation-distance":  "10",
+		"view-distance":        "10",
+		"white-list":           "false",
 	}
 	lines := []string{
 		"#Minecraft server properties",

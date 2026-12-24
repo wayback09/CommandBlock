@@ -91,8 +91,8 @@ func fakeCatalogServer(t *testing.T) *httptest.Server {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"result": []map[string]any{{
 			"name": "HClaims", "description": "Claims plugin on Hangar",
-			"namespace": map[string]any{"owner": "Owner", "slug": "hclaims"},
-			"stats":     map[string]any{"downloads": 50, "stars": 5},
+			"namespace":   map[string]any{"owner": "Owner", "slug": "hclaims"},
+			"stats":       map[string]any{"downloads": 50, "stars": 5},
 			"lastUpdated": "2025-02-01T00:00:00Z",
 		}}})
 	})

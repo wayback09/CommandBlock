@@ -39,12 +39,12 @@ type EmitFunc func(Event)
 type AskFunc func(ctx context.Context, questions []model.Question) ([]model.Answer, error)
 
 type Runner struct {
-	Client      *Client
-	Catalog     *catalog.Service
-	Store       *workspace.Store
-	Server      *server.Manager
-	Runtime     *server.Runtime
-	Generator   *generator.Builder
+	Client         *Client
+	Catalog        *catalog.Service
+	Store          *workspace.Store
+	Server         *server.Manager
+	Runtime        *server.Runtime
+	Generator      *generator.Builder
 	AllowGenerated bool
 	MaxIterations  int
 	CheckTimeout   time.Duration
@@ -304,27 +304,27 @@ func finishPhaseTool() Tool {
 }
 
 type session struct {
-	r             *Runner
-	ctx           context.Context
-	projectID     string
-	phase         string
-	emit          EmitFunc
-	ask           AskFunc
-	spec          model.ServerSpec
-	plan          *model.Plan
-	existing      *model.Plan
-	request       string
+	r              *Runner
+	ctx            context.Context
+	projectID      string
+	phase          string
+	emit           EmitFunc
+	ask            AskFunc
+	spec           model.ServerSpec
+	plan           *model.Plan
+	existing       *model.Plan
+	request        string
 	allowGenerated bool
-	submittedSpec *model.ServerSpec
-	proposedPlan  *model.Plan
-	done          bool
-	summary       string
-	swState       model.SoftwareState
-	javaPath      string
-	eulaAccepted  bool
-	lastCheck     *server.CheckReport
-	usage         Usage
-	steps         *stepper
+	submittedSpec  *model.ServerSpec
+	proposedPlan   *model.Plan
+	done           bool
+	summary        string
+	swState        model.SoftwareState
+	javaPath       string
+	eulaAccepted   bool
+	lastCheck      *server.CheckReport
+	usage          Usage
+	steps          *stepper
 }
 
 func (s *session) addActivity(msg string) {

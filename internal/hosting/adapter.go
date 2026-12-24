@@ -178,10 +178,3 @@ func lastNonEmptyLines(lines []string, n int) []string {
 	}
 	return out
 }
-
-func headLines(lines []string, n int) []string {
-	if n > len(lines) {
-		n = len(lines)
-	}
-	return lines[:n]
-}

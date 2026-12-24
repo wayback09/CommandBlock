@@ -313,8 +313,8 @@ func TestCalagopusDeployUploadsAndDeletes(t *testing.T) {
 	ctx := context.Background()
 	ws := t.TempDir()
 	files := map[string][]byte{
-		"server.properties": []byte("difficulty=hard\n"),
-		"plugins/small.jar": []byte("small-jar-content"),
+		"server.properties":      []byte("difficulty=hard\n"),
+		"plugins/small.jar":      []byte("small-jar-content"),
 		"plugins/sub/config.yml": []byte("enabled: true\n"),
 	}
 	for rel, data := range files {

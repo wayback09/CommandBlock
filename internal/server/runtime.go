@@ -478,4 +478,3 @@ func safeArchivePath(dest, name string) (string, error) {
 	}
 	return target, nil
 }
-

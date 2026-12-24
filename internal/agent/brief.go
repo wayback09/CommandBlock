@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"dev.servebuilder.app/internal/model"
 )
@@ -27,13 +26,13 @@ func (r *Runner) Brief(ctx context.Context, projectID string, history []model.Ch
 	}
 	existingSpec, _ := r.Store.LoadSpec(projectID)
 	s := &session{
-		r:             r,
-		ctx:           ctx,
-		projectID:     projectID,
-		phase:         PhaseBrief,
-		emit:          emit,
-		ask:           ask,
-		spec:          existingSpec,
+		r:              r,
+		ctx:            ctx,
+		projectID:      projectID,
+		phase:          PhaseBrief,
+		emit:           emit,
+		ask:            ask,
+		spec:           existingSpec,
 		allowGenerated: r.AllowGenerated,
 	}
 	s.steps = newStepper(emit, PhaseBrief)
@@ -246,5 +245,3 @@ func specJSON(spec model.ServerSpec) string {
 	b, _ := json.MarshalIndent(spec, "", "  ")
 	return string(b)
 }
-
-func chatTimestamp() time.Time { return time.Now().UTC() }

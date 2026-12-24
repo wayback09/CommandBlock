@@ -121,9 +121,9 @@ func (h *Hangar) Search(ctx context.Context, query string, mcVersion string, lim
 }
 
 type hangarVersion struct {
-	Name                 string              `json:"name"`
-	CreatedAt            string              `json:"createdAt"`
-	PlatformDependencies map[string][]string `json:"platformDependencies"`
+	Name                 string                     `json:"name"`
+	CreatedAt            string                     `json:"createdAt"`
+	PlatformDependencies map[string][]string        `json:"platformDependencies"`
 	Downloads            map[string]json.RawMessage `json:"downloads"`
 }
 

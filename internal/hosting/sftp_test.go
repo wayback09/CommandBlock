@@ -22,9 +22,14 @@ type fakeFileInfo struct {
 	dir  bool
 }
 
-func (fi fakeFileInfo) Name() string       { return fi.name }
-func (fi fakeFileInfo) Size() int64        { return fi.size }
-func (fi fakeFileInfo) Mode() os.FileMode  { if fi.dir { return os.ModeDir | 0o755 }; return 0o644 }
+func (fi fakeFileInfo) Name() string { return fi.name }
+func (fi fakeFileInfo) Size() int64  { return fi.size }
+func (fi fakeFileInfo) Mode() os.FileMode {
+	if fi.dir {
+		return os.ModeDir | 0o755
+	}
+	return 0o644
+}
 func (fi fakeFileInfo) ModTime() time.Time { return time.Unix(1700000000, 0) }
 func (fi fakeFileInfo) IsDir() bool        { return fi.dir }
 func (fi fakeFileInfo) Sys() any           { return nil }
@@ -253,5 +258,13 @@ func TestSecretsAndProfiles(t *testing.T) {
 	_, err := NewAdapter(model.HostTarget{ID: "h1", Kind: model.HostCalagopus, PanelURL: "https://panel.example.com", ServerID: "srv"}, sec, AdapterOptions{})
 	if err == nil || !strings.Contains(err.Error(), "API key") {
 		t.Fatalf("expected missing API key error, got %v", err)
+	}
+}
+
+func newSFTPForTest(fs sftpFS, root string, closeFn func() error) *SFTP {
+	return &SFTP{
+		root:    root,
+		fs:      fs,
+		closeFn: closeFn,
 	}
 }

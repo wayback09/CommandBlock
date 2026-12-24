@@ -24,7 +24,7 @@ func NewManual(target model.HostTarget, exportDir string) *Manual {
 	return &Manual{target: target, exportDir: exportDir}
 }
 
-func (m *Manual) Kind() model.HostKind        { return model.HostManual }
+func (m *Manual) Kind() model.HostKind       { return model.HostManual }
 func (m *Manual) Capabilities() Capabilities { return Capabilities{} }
 func (m *Manual) Test(ctx context.Context) error {
 	if m.exportDir == "" {

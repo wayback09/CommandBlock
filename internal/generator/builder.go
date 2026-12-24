@@ -293,12 +293,12 @@ func (b *Builder) gradleBinary(ctx context.Context, javaMajor int) (string, erro
 }
 
 type BuildResult struct {
-	Slug     string `json:"slug"`
-	Output   string `json:"output"`
-	JARName  string `json:"jar_name,omitempty"`
-	JARPath  string `json:"jar_path,omitempty"`
-	Target   string `json:"target,omitempty"`
-	Installed bool  `json:"installed"`
+	Slug      string `json:"slug"`
+	Output    string `json:"output"`
+	JARName   string `json:"jar_name,omitempty"`
+	JARPath   string `json:"jar_path,omitempty"`
+	Target    string `json:"target,omitempty"`
+	Installed bool   `json:"installed"`
 }
 
 func (b *Builder) Build(ctx context.Context, workspaceDir string, slug string) (BuildResult, error) {

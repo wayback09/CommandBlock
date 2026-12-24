@@ -307,7 +307,7 @@ func TestPlanSearchesWeighsAndProposes(t *testing.T) {
 				"file": "plugins/Claims/config.yml", "change": "Set max claims per player to 3",
 			}},
 			"alternatives": []any{map[string]any{"name": "OtherClaims", "reason": "Older and not updated for 1.21.4"}},
-			"notes":         []string{"Lean plan with one plugin and one small generated helper"},
+			"notes":        []string{"Lean plan with one plugin and one small generated helper"},
 		})}},
 	)
 	defer fakeAI.Close()

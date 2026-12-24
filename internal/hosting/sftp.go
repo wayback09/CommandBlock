@@ -33,12 +33,12 @@ type sftpFS interface {
 }
 
 type sftpConfig struct {
-	Host          string
-	Port          int
-	User          string
-	Password      string
-	PrivateKey    []byte
-	Passphrase    string
+	Host           string
+	Port           int
+	User           string
+	Password       string
+	PrivateKey     []byte
+	Passphrase     string
 	KnownHostsPath string
 }
 
@@ -47,12 +47,12 @@ type sftpSession struct {
 	ssh    *ssh.Client
 }
 
-func (s *sftpSession) Stat(p string) (os.FileInfo, error) { return s.client.Stat(p) }
-func (s *sftpSession) Open(p string) (io.ReadCloser, error) { return s.client.Open(p) }
+func (s *sftpSession) Stat(p string) (os.FileInfo, error)      { return s.client.Stat(p) }
+func (s *sftpSession) Open(p string) (io.ReadCloser, error)    { return s.client.Open(p) }
 func (s *sftpSession) Create(p string) (io.WriteCloser, error) { return s.client.Create(p) }
-func (s *sftpSession) MkdirAll(p string) error { return s.client.MkdirAll(p) }
-func (s *sftpSession) Rename(oldp, newp string) error { return s.client.Rename(oldp, newp) }
-func (s *sftpSession) Remove(p string) error { return s.client.Remove(p) }
+func (s *sftpSession) MkdirAll(p string) error                 { return s.client.MkdirAll(p) }
+func (s *sftpSession) Rename(oldp, newp string) error          { return s.client.Rename(oldp, newp) }
+func (s *sftpSession) Remove(p string) error                   { return s.client.Remove(p) }
 
 func (s *sftpSession) Close() error {
 	err1 := s.client.Close()
@@ -164,14 +164,6 @@ func NewSFTP(cfg sftpConfig, root, knownHostsPath string) *SFTP {
 		cfg:  cfg,
 		root: root,
 		open: dialSFTP,
-	}
-}
-
-func newSFTPForTest(fs sftpFS, root string, closeFn func() error) *SFTP {
-	return &SFTP{
-		root:    root,
-		fs:      fs,
-		closeFn: closeFn,
 	}
 }
 

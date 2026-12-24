@@ -54,20 +54,20 @@ func (m *Modrinth) get(ctx context.Context, path string, q url.Values, dst any) 
 }
 
 type modrinthSearchHit struct {
-	ProjectID   string   `json:"project_id"`
-	ProjectType string   `json:"project_type"`
-	Slug        string   `json:"slug"`
-	Author      string   `json:"author"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Categories  []string `json:"categories"`
-	Versions    []string `json:"versions"`
-	Downloads   int64    `json:"downloads"`
-	Follows     int64    `json:"follows"`
-	DateModified string  `json:"date_modified"`
-	License     string   `json:"license"`
-	ServerSide  string   `json:"server_side"`
-	ClientSide  string   `json:"client_side"`
+	ProjectID    string   `json:"project_id"`
+	ProjectType  string   `json:"project_type"`
+	Slug         string   `json:"slug"`
+	Author       string   `json:"author"`
+	Title        string   `json:"title"`
+	Description  string   `json:"description"`
+	Categories   []string `json:"categories"`
+	Versions     []string `json:"versions"`
+	Downloads    int64    `json:"downloads"`
+	Follows      int64    `json:"follows"`
+	DateModified string   `json:"date_modified"`
+	License      string   `json:"license"`
+	ServerSide   string   `json:"server_side"`
+	ClientSide   string   `json:"client_side"`
 }
 
 type modrinthSearchResponse struct {

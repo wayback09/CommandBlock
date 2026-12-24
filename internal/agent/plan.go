@@ -67,19 +67,19 @@ func (r *Runner) Plan(ctx context.Context, projectID string, spec model.ServerSp
 }
 
 type catalogOut struct {
-	Source       string `json:"source"`
-	ProjectID    string `json:"project_id"`
-	Slug         string `json:"slug,omitempty"`
-	Title        string `json:"title"`
-	Description  string `json:"description"`
-	Author       string `json:"author,omitempty"`
-	Downloads    int64  `json:"downloads"`
-	Follows      int64  `json:"follows,omitempty"`
-	Updated      string `json:"updated,omitempty"`
-	License      string `json:"license,omitempty"`
-	ServerSide   bool   `json:"server_side"`
-	Versions     []string `json:"game_versions,omitempty"`
-	Loaders      []string `json:"loaders,omitempty"`
+	Source      string   `json:"source"`
+	ProjectID   string   `json:"project_id"`
+	Slug        string   `json:"slug,omitempty"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	Author      string   `json:"author,omitempty"`
+	Downloads   int64    `json:"downloads"`
+	Follows     int64    `json:"follows,omitempty"`
+	Updated     string   `json:"updated,omitempty"`
+	License     string   `json:"license,omitempty"`
+	ServerSide  bool     `json:"server_side"`
+	Versions    []string `json:"game_versions,omitempty"`
+	Loaders     []string `json:"loaders,omitempty"`
 }
 
 func trimText(s string, n int) string {
@@ -178,11 +178,11 @@ type alternativeArg struct {
 
 func (s *session) toolProposePlan(rawArgs string) (string, error) {
 	var args struct {
-		Installs      []installArg       `json:"installs"`
-		Generated     []generatedArg     `json:"generated"`
-		ConfigIntents []configIntentArg  `json:"config_intents"`
-		Alternatives  []alternativeArg   `json:"alternatives"`
-		Notes         []string           `json:"notes"`
+		Installs      []installArg      `json:"installs"`
+		Generated     []generatedArg    `json:"generated"`
+		ConfigIntents []configIntentArg `json:"config_intents"`
+		Alternatives  []alternativeArg  `json:"alternatives"`
+		Notes         []string          `json:"notes"`
 	}
 	if err := unmarshalArgs(rawArgs, &args); err != nil {
 		return "Error: " + err.Error(), nil
