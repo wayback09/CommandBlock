@@ -1,0 +1,108 @@
+name: Build
+
+# Every push to main is tested and packaged on each system.
+# A version tag such as v0.1.0 also puts the packages in a draft release.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, platform: "windows/amd64,windows/arm64" }
+          - { name: Linux, os: ubuntu-latest, platform: "linux/amd64,linux/arm64" }
+          - { name: macOS, os: macos-latest, platform: "darwin/universal" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version mygo.json)"
+      - name: Install what the Linux app needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-1 libwebkitgtk-6.0-4 mesa-vulkan-drivers xvfb imagemagick
+      - name: Test
+        run: go vet ./... && go test ./... -count=1
+      - name: Start the real Minecraft server software
+        env:
+          COMMANDBLOCK_LIVE: "1"
+        run: go test ./internal/server -run TestRealPaperStarts -count=1 -v -timeout 10m
+      - name: Package
+        run: go tool mygo build -platform "${{ matrix.platform }}"
+      - name: Start the packaged app
+        id: smoke
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1280x900x24" .github/smoke.sh
+          else
+            .github/smoke.sh
+          fi
+      - name: Keep the picture and log of the start
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: start-${{ matrix.name }}
+          path: |
+            smoke.png
+            app-output.txt
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Collect the downloads
+        run: |
+          mkdir -p dist
+          find build -maxdepth 2 -type f \( -name '*setup*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' \) -exec cp {} dist/ \;
+          ls -la dist
+          test -n "$(ls dist)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: downloads-${{ matrix.name }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: downloads-*
+          merge-multiple: true
+          path: dist
+      - name: Put the downloads in a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "CommandBlock $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
