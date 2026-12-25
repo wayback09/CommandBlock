@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"dev.servebuilder.app/internal/backup"
 	"dev.servebuilder.app/internal/generator"
 	"dev.servebuilder.app/internal/history"
 	"dev.servebuilder.app/internal/model"
@@ -135,6 +136,10 @@ read command
 	}
 	if starts, _ := os.ReadFile(filepath.Join(ws, "starts.txt")); strings.Count(string(starts), "start") != 4 {
 		t.Errorf("the first start was repeated: %q", starts)
+	}
+
+	if made, err := backup.For(store, id).List(); err != nil || len(made) != 1 || made[0].Reason != backup.BeforeChanges {
+		t.Errorf("the world was not backed up before the second build: %+v %v", made, err)
 	}
 
 	// A later change breaks the server. The repair is told what changed since it

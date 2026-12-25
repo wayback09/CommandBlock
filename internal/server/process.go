@@ -42,11 +42,13 @@ type Runner struct {
 	done     chan struct{}
 	doneOnce sync.Once
 	stopping bool
+	saved    chan struct{} // gets a value when the server has saved its worlds
 }
 
 func NewRunner(onLine func(string), onStatus func(ServerStatus)) *Runner {
 	return &Runner{
 		maxLines: 2000,
+		saved:    make(chan struct{}, 1),
 		onLine:   onLine,
 		onStatus: onStatus,
 	}
@@ -254,6 +256,12 @@ func (r *Runner) handleLine(line string) {
 	}
 	st := r.status
 	r.mu.Unlock()
+	if strings.Contains(line, "Saved the game") && !strings.Contains(line, "<") { // not a player saying so
+		select {
+		case r.saved <- struct{}{}:
+		default:
+		}
+	}
 	if r.onLine != nil {
 		r.onLine(line)
 	}
@@ -323,6 +331,43 @@ func (r *Runner) Send(line string) error {
 	}
 	_, err := io.WriteString(stdin, line+"\n")
 	return err
+}
+
+// saveTimeout is how long a running server may take to write its worlds.
+var saveTimeout = 2 * time.Minute
+
+// WhileSaved lets a running server write its worlds to disk, and calls fn while
+// it leaves those files alone. Players can keep playing.
+func (r *Runner) WhileSaved(ctx context.Context, fn func() error) error {
+	before := r.Status()
+	if !before.Running || !before.Ready {
+		return errors.New("the server has not finished starting")
+	}
+	select {
+	case <-r.saved:
+	default:
+	}
+	if err := r.Send("save-off"); err != nil {
+		return err
+	}
+	defer func() { _ = r.Send("save-on") }()
+	if err := r.Send("save-all flush"); err != nil {
+		return err
+	}
+	select {
+	case <-r.saved:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(saveTimeout):
+		return errors.New("the server did not save its world in time")
+	}
+	if err := fn(); err != nil {
+		return err
+	}
+	if now := r.Status(); !now.Running || !now.StartedAt.Equal(before.StartedAt) {
+		return errors.New("the server stopped during the backup")
+	}
+	return nil
 }
 
 func (r *Runner) Stop(ctx context.Context) error {

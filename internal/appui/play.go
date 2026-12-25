@@ -25,6 +25,11 @@ type localSession struct {
 	lines  *ui.Signal[[]string]
 	errMsg *ui.Signal[string]
 	redraw atomic.Bool
+
+	job       *ui.Signal[string]  // the backup work that is going on, or ""
+	jobFrac   *ui.Signal[float64] // negative when unknown
+	jobErr    *ui.Signal[string]
+	cancelJob context.CancelFunc
 }
 
 func (a *App) localSessionFor(id string) *localSession {
@@ -39,6 +44,10 @@ func (a *App) localSessionFor(id string) *localSession {
 		status: ui.NewSignal(server.ServerStatus{}),
 		lines:  ui.NewSignalFunc([]string{}, nil),
 		errMsg: ui.NewSignal(""),
+
+		job:     ui.NewSignal(""),
+		jobFrac: ui.NewSignal(-1.0),
+		jobErr:  ui.NewSignal(""),
 	}
 	s.runner = server.NewRunner(
 		func(line string) {
@@ -279,6 +288,10 @@ func (l *localUI) start() {
 		l.session.errMsg.Set("The AI is still working on this server. Wait for it to finish, or stop it in Chat & Plan.")
 		return
 	}
+	if l.session.job.Peek() != "" {
+		l.session.errMsg.Set(jobRunning)
+		return
+	}
 	if !server.EulaAccepted(l.a.Store, l.id) {
 		l.eulaOpen.Set(true)
 		return
@@ -313,6 +326,10 @@ func (l *localUI) launch() {
 	release := l.a.hold(l.id)
 	go func() {
 		defer release()
+		unsaved := l.dailyBackup()
+		if l.a.quit.Err() != nil {
+			return
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()
 		jr, err := l.a.Runtime.EnsureJava(ctx, sw.JavaMajor, func(p server.Progress) {
@@ -335,6 +352,8 @@ func (l *localUI) launch() {
 			l.progress.Set("")
 			if err != nil {
 				l.session.errMsg.Set("Could not start the server: " + err.Error())
+			} else if unsaved != nil {
+				l.session.errMsg.Set("The server started, but today's backup of your world failed: " + unsaved.Error())
 			}
 		})
 	}()
@@ -342,6 +361,10 @@ func (l *localUI) launch() {
 
 func (l *localUI) stop() {
 	if l.stopping.Peek() {
+		return
+	}
+	if l.session.job.Peek() != "" {
+		l.session.errMsg.Set(jobRunning)
 		return
 	}
 	applog.Info("ui", "stop server pressed", "server", l.id)

@@ -106,6 +106,8 @@ func (a *App) serverView(r *ui.Route, id string) {
 		initialTab = 2
 	case "3", "history":
 		initialTab = historyTab
+	case "4", "backups":
+		initialTab = backupsTab
 	}
 	prefill := ui.Untrack(func() string { return r.Query("prefill") })
 
@@ -174,7 +176,7 @@ func (a *App) serverView(r *ui.Route, id string) {
 				})
 			})
 			ui.Box().Style(sty.Padding(0, 24, 0, 24)).Children(func() {
-				ui.Tabs(s.tab, "Chat & Plan", "Play here", "Hosting", "History")
+				ui.Tabs(s.tab, "Chat & Plan", "Play here", "Hosting", "History", "Backups")
 			})
 			ui.Box().Style(sty.Grow(1), sty.Width(sty.Fill), sty.MinWidth(0), sty.MinHeight(0)).Children(func() {
 				ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 24, 18, 24)).
@@ -185,6 +187,8 @@ func (a *App) serverView(r *ui.Route, id string) {
 					Hidden(func() bool { return s.tab.Get() != 2 }).Children(func() { s.hosting.view() })
 				ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 24, 18, 24)).
 					Hidden(func() bool { return s.tab.Get() != historyTab }).Children(func() { s.historyView() })
+				ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 24, 18, 24)).
+					Hidden(func() bool { return s.tab.Get() != backupsTab }).Children(func() { s.backupsView() })
 			})
 		})
 	})
