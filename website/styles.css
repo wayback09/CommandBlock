@@ -384,7 +384,7 @@ button { font: inherit; color: inherit; }
 .download-list strong { color: var(--ink); }
 
 .hero-note { margin: 0; color: var(--ink-soft); font-size: 14px; }
-.last-step { margin-top: 64px; max-width: 560px; }
+.shot-copy p + p { margin-top: 12px; }
 .faq-answer a, .footer-bottom a { text-decoration: underline; }
 
 /* Less motion */
