@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"dev.servebuilder.app/internal/backup"
 	"dev.servebuilder.app/internal/generator"
+	"dev.servebuilder.app/internal/history"
 	"dev.servebuilder.app/internal/model"
 	"dev.servebuilder.app/internal/server"
 )
@@ -97,6 +100,17 @@ read command
 	if starts, _ := os.ReadFile(filepath.Join(ws, "starts.txt")); strings.Count(string(starts), "start") != 3 {
 		t.Errorf("want a first, a crashing and a repaired start, got %q", starts)
 	}
+	// Both the broken and the repaired version are in the history.
+	entries, err := history.For(store, id).List()
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("history = %+v %v", entries, err)
+	}
+	if e := entries[0]; e.Title != "Configured." || e.Check != history.Broken {
+		t.Errorf("first version = %+v", e)
+	}
+	if e := entries[1]; e.Title != "Fixed the difficulty." || e.Check != history.Works || e.Phase != model.PhaseReady {
+		t.Errorf("second version = %+v", e)
+	}
 	if fakeAI.next != 8 {
 		t.Errorf("the AI was asked %d times, want 8", fakeAI.next)
 	}
@@ -122,6 +136,43 @@ read command
 	}
 	if starts, _ := os.ReadFile(filepath.Join(ws, "starts.txt")); strings.Count(string(starts), "start") != 4 {
 		t.Errorf("the first start was repeated: %q", starts)
+	}
+
+	if made, err := backup.For(store, id).List(); err != nil || len(made) != 1 || made[0].Reason != backup.BeforeChanges {
+		t.Errorf("the world was not backed up before the second build: %+v %v", made, err)
+	}
+
+	// A later change breaks the server. The repair is told what changed since it
+	// last worked, and puts that one file back.
+	fakeAI.mu.Lock()
+	first := len(fakeAI.reqs)
+	fakeAI.replies = append(fakeAI.replies,
+		call("edit_file", map[string]any{"path": "server.properties", "old_string": "difficulty=hard", "new_string": "difficulty=broken"}),
+		call("finish_phase", map[string]any{"summary": "Made it harder."}),
+		call("view_history", map[string]any{}),
+		call("compare_version", map[string]any{"version": 2}),
+		call("restore_file", map[string]any{"version": 2, "path": "server.properties"}),
+		call("finish_phase", map[string]any{"summary": "Put the old settings back."}),
+	)
+	fakeAI.mu.Unlock()
+	if err := runner.Build(ctx, id, plan, log.emit, nil); err != nil {
+		t.Fatalf("third build: %v", err)
+	}
+	if props, _ := os.ReadFile(filepath.Join(ws, "server.properties")); !strings.Contains(string(props), "difficulty=hard") {
+		t.Errorf("the old settings are not back: %s", props)
+	}
+	fakeAI.mu.Lock()
+	var asked string
+	for _, req := range fakeAI.reqs[first:] {
+		for _, m := range req.Messages {
+			asked += fmt.Sprintln(m.Content)
+		}
+	}
+	fakeAI.mu.Unlock()
+	for _, want := range []string{"Version 2 of this server did start", "- difficulty=hard", "+ difficulty=broken", "Made it harder. [did not start]"} {
+		if !strings.Contains(asked, want) {
+			t.Errorf("the AI was not told %q", want)
+		}
 	}
 }
 

@@ -22,6 +22,7 @@ Rules:
 - Put the requested gameplay/features as short phrases in "features" (e.g. "land claims", "economy shop", "anti-cheat", "modded RPG").
 - Put a concise summary of the user's preferences in "notes".
 - Call submit_spec once you have enough. If you need a free-form clarification instead, reply with a short question (do not call tools).
+- If the user only wants to undo or go back to how the server was before, do not call submit_spec: tell them to open the History tab and press Undo or "Go back to this". To get an earlier world back, that is the Backups tab.
 - Do not mention API keys, files, or technical details to the user. The project is named "` + projectName + `".
 - All tool calls must use the provided tools; never invent tool names.`
 }

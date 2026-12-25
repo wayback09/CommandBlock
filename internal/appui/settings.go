@@ -274,6 +274,68 @@ func (a *App) settingsView(r *ui.Route) {
 		}
 	})
 
+	save := func() bool {
+		next := Settings{
+			AIBaseURL:      strings.TrimSpace(baseURL.Peek()),
+			AIModel:        strings.TrimSpace(modelSig.Peek()),
+			AllowGenerated: allowGen.Peek(),
+			ExportDir:      strings.TrimSpace(exportDir.Peek()),
+		}
+		if err := a.saveSettings(next); err != nil {
+			status.Set("Could not save settings: " + err.Error())
+			return false
+		}
+		var keyErr error
+		if k := strings.TrimSpace(keySig.Peek()); k != "" {
+			keyErr = a.secretSet(aiKeyName(next.AIBaseURL), k)
+		}
+		a.updateAIStatus()
+		if keyErr != nil {
+			status.Set("Saved for this session, but the system keychain refused the key: " + keyErr.Error())
+		} else {
+			status.Set("Settings saved.")
+		}
+		c.Toast("Settings saved")
+		return true
+	}
+	test := func() {
+		base := strings.TrimSpace(baseURL.Peek())
+		key := strings.TrimSpace(keySig.Peek())
+		if key == "" {
+			key = a.aiKey(base)
+		}
+		testing.Set(true)
+		status.Set("Testing connection…")
+		cl := agent.NewClient(agent.Config{BaseURL: base, Model: strings.TrimSpace(modelSig.Peek()), APIKey: key})
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 95*time.Second)
+			defer cancel()
+			err := cl.TestConnection(ctx)
+			a.post(func() {
+				testing.Set(false)
+				if err != nil {
+					status.Set("Connection failed. " + agent.FriendlyError(err))
+				} else {
+					status.Set("Connected successfully.")
+				}
+			})
+		}()
+	}
+	guide := keyGuide{
+		open: ui.NewSignal(!a.aiConfigured.Peek() && keySig.Peek() == ""),
+		base: baseURL, key: keySig, model: modelSig,
+		loading: modelsBusy, testing: testing, modelsMsg: modelsMsg, status: status,
+		use: useProvider, keyChanged: scheduleModels,
+		finish: func() {
+			if save() {
+				test()
+			}
+		},
+	}
+	if guide.open.Peek() {
+		guide.start()
+	}
+
 	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
 			ui.Column().Style(
@@ -284,6 +346,7 @@ func (a *App) settingsView(r *ui.Route) {
 					ui.Text("Settings").Style(titleStyle)
 					ui.Text("Configure your AI provider, model defaults, and local package paths.").Style(leadStyle)
 				})
+				ui.Show(guide.open.Get, guide.view)
 				ui.Row().Style(s.Width(s.Fill), s.Gap(24), s.Align(s.Start), s.MinWidth(0)).Children(func() {
 					ui.Column().Style(
 						launchCardStyle, s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(24), s.Gap(20),
@@ -346,13 +409,18 @@ func (a *App) settingsView(r *ui.Route) {
 									}).Style(cardSecondaryButtonStyle, s.Padding(8, 12), s.Radius(12), s.FontSize(13)).OnClick(func() {
 										showKey.Update(func(b bool) bool { return !b })
 									})
+									ui.Button("Get a free key").Style(cardSecondaryButtonStyle, s.Padding(8, 12), s.Radius(12), s.FontSize(13)).
+										Hidden(guide.open.Get).OnClick(func() {
+										guide.open.Set(true)
+										guide.start()
+									})
 								})
 							}).Description("Stored locally on your machine. Used to authenticate requests and load models.")
 							ui.Field("Model", func() {
 								ui.TextInput(modelSig).Placeholder("e.g. gpt-4o-mini").Label("Model").Style(mintInputStyle)
 							}).Description("Type a model ID directly or pick one from the selector below.")
 							ui.Show(func() bool { return len(models.Get()) > 0 }, func() {
-								ui.Field("Choose from provider models", func() {
+								ui.Field("Pick a model", func() {
 									ui.Select(modelSig, models).Label("Choose from provider models").Style(mintInputStyle, s.Font("sans-serif"))
 								}).Description("Loaded from your provider's /models endpoint.")
 							})
@@ -401,59 +469,14 @@ func (a *App) settingsView(r *ui.Route) {
 								})
 							})
 							ui.Row().Style(s.Direction(s.Horizontal), s.Gap(12), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-								ui.Button("Save settings").Style(cardPrimaryButtonStyle, s.Padding(8, 16), s.Radius(12), s.FontSize(13)).OnClick(func() {
-									next := Settings{
-										AIBaseURL:      strings.TrimSpace(baseURL.Peek()),
-										AIModel:        strings.TrimSpace(modelSig.Peek()),
-										AllowGenerated: allowGen.Peek(),
-										ExportDir:      strings.TrimSpace(exportDir.Peek()),
-									}
-									if err := a.saveSettings(next); err != nil {
-										status.Set("Could not save settings: " + err.Error())
-										return
-									}
-									var keyErr error
-									if k := strings.TrimSpace(keySig.Peek()); k != "" {
-										keyErr = a.secretSet(aiKeyName(next.AIBaseURL), k)
-									}
-									a.updateAIStatus()
-									if keyErr != nil {
-										status.Set("Saved for this session, but the system keychain refused the key: " + keyErr.Error())
-									} else {
-										status.Set("Settings saved.")
-									}
-									ui.Current().Toast("Settings saved")
-								})
+								ui.Button("Save settings").Style(cardPrimaryButtonStyle, s.Padding(8, 16), s.Radius(12), s.FontSize(13)).OnClick(func() { save() })
 								ui.Button(func() string {
 									if testing.Get() {
 										return "Testing…"
 									}
 									return "Test connection"
 								}).Style(cardSecondaryButtonStyle, s.Padding(8, 16), s.Radius(12), s.FontSize(13)).
-									Disabled(func() bool { return testing.Get() }).OnClick(func() {
-									clearCtxBase := strings.TrimSpace(baseURL.Peek())
-									clearCtxModel := strings.TrimSpace(modelSig.Peek())
-									key := strings.TrimSpace(keySig.Peek())
-									if key == "" {
-										key = a.aiKey(clearCtxBase)
-									}
-									testing.Set(true)
-									status.Set("Testing connection…")
-									cl := agent.NewClient(agent.Config{BaseURL: clearCtxBase, Model: clearCtxModel, APIKey: key})
-									go func() {
-										ctx, cancel := context.WithTimeout(context.Background(), 95*time.Second)
-										defer cancel()
-										err := cl.TestConnection(ctx)
-										a.post(func() {
-											testing.Set(false)
-											if err != nil {
-												status.Set("Connection failed. " + agent.FriendlyError(err))
-											} else {
-												status.Set("Connected successfully.")
-											}
-										})
-									}()
-								})
+									Disabled(func() bool { return testing.Get() }).OnClick(test)
 								ui.Show(func() bool { return testing.Get() }, func() { ui.Spinner().Label("Testing connection") })
 								ui.Show(func() bool { return status.Get() != "" }, func() {
 									ui.Text(status).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.Accent))

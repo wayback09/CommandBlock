@@ -153,6 +153,10 @@ func (s *serverUI) startBuild() {
 		s.errMsg.Set("Your server is running. Stop it in Play here first, because building test-starts the same server.")
 		return
 	}
+	if s.local.session.job.Peek() != "" {
+		s.errMsg.Set(jobRunning)
+		return
+	}
 	if s.eulaAgree.Peek() {
 		if err := server.AcceptEula(s.a.Store, s.id); err != nil {
 			s.errMsg.Set("Could not save the EULA acceptance: " + err.Error())

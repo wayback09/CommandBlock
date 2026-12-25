@@ -33,16 +33,26 @@ func (a *App) hold(id string) (release func()) {
 
 // deleteBlocked says why a server cannot be deleted right now, or "".
 func (a *App) deleteBlocked(id string) string {
-	if a.running[id] != nil {
-		return "The AI is still working on this server. Stop it in Chat & Plan first."
+	if why := a.busy(id); why != "" {
+		return why
 	}
 	a.localMu.Lock()
 	defer a.localMu.Unlock()
 	if l := a.local[id]; l != nil && l.runner.Status().Running {
 		return "This server is running. Stop it in Play here first."
 	}
+	return ""
+}
+
+// busy says what is working with the files of a server right now, or "".
+func (a *App) busy(id string) string {
+	if a.running[id] != nil {
+		return "The AI is still working on this server. Stop it in Chat & Plan first."
+	}
+	a.localMu.Lock()
+	defer a.localMu.Unlock()
 	if a.held[id] > 0 {
-		return "This server is starting or syncing with its host. Wait for that to finish first."
+		return "This server is starting, backing up or syncing with its host. Wait for that to finish first."
 	}
 	return ""
 }
@@ -126,7 +136,7 @@ func (a *App) deleteDialog() {
 			ui.Column().Style(s.Gap(12), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
 				ui.Text("Delete “" + p.Name + "”?").Style(h3Style)
 				ui.Text(a.describeProject(*p)).Style(mutedStyle)
-				ui.Text("Its worlds, plugins, chat and settings move to your computer's trash. Files already uploaded to a host stay there.").Style(bodyStyle)
+				ui.Text("Its worlds, backups, plugins, chat and settings move to your computer's trash. Files already uploaded to a host stay there.").Style(bodyStyle)
 				ui.Show(func() bool { return a.deleteErr.Get() != "" }, func() {
 					ui.Text(a.deleteErr).Style(bodyStyle, s.TextColor(s.Palette.Danger))
 				})

@@ -1,27 +1,17 @@
 package server
 
 import (
-	"bufio"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"dev.servebuilder.app/internal/applog"
+	"dev.servebuilder.app/internal/workspace"
 )
 
 // missingWorlds lists the world folders a first start in dir would create.
 func missingWorlds(dir string) []string {
-	name := "world"
-	if f, err := os.Open(filepath.Join(dir, "server.properties")); err == nil {
-		sc := bufio.NewScanner(f)
-		for sc.Scan() {
-			if v, ok := strings.CutPrefix(strings.TrimSpace(sc.Text()), "level-name="); ok && v != "" {
-				name = v
-			}
-		}
-		f.Close()
-	}
-	if name != filepath.Base(name) || strings.HasPrefix(name, ".") || strings.ContainsAny(name, `\/`) {
+	name := workspace.LevelName(dir)
+	if name == "" {
 		return nil
 	}
 	var out []string

@@ -86,10 +86,29 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  plugins-and-mods:
+    name: Plugins and mods (${{ matrix.loader }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        loader: [paper, fabric, neoforge]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build a real one without Java or git installed
+        env:
+          COMMANDBLOCK_LIVE: "1"
+        run: go test ./internal/generator -run 'TestRealBuilds/${{ matrix.loader }}' -count=1 -v -timeout 35m
+
   draft-release:
     name: Draft release
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, plugins-and-mods]
     runs-on: ubuntu-latest
     permissions:
       contents: write

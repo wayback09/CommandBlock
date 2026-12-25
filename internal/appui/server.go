@@ -104,6 +104,10 @@ func (a *App) serverView(r *ui.Route, id string) {
 		initialTab = 1
 	case "2", "hosting":
 		initialTab = 2
+	case "3", "history":
+		initialTab = historyTab
+	case "4", "backups":
+		initialTab = backupsTab
 	}
 	prefill := ui.Untrack(func() string { return r.Query("prefill") })
 
@@ -167,12 +171,12 @@ func (a *App) serverView(r *ui.Route, id string) {
 					warnCardStyle, sty.Padding(12, 14), sty.Radius(12),
 					sty.Margin(0, 24, 8, 24), sty.Align(sty.Center), sty.Gap(12),
 				).Children(func() {
-					ui.Text("Connect your AI provider to use the AI agent.").Style(bodyStyle, sty.Grow(1), sty.MinWidth(0))
-					ui.Button("Open settings").Style(cardSecondaryButtonStyle).OnClick(func() { a.router.Push("/settings") })
+					ui.Text("Connect an AI to plan and build your server. You can get a key for free.").Style(bodyStyle, sty.Grow(1), sty.MinWidth(0))
+					ui.Button("Show me how").Style(cardSecondaryButtonStyle).OnClick(func() { a.router.Push("/settings") })
 				})
 			})
 			ui.Box().Style(sty.Padding(0, 24, 0, 24)).Children(func() {
-				ui.Tabs(s.tab, "Chat & Plan", "Play here", "Hosting")
+				ui.Tabs(s.tab, "Chat & Plan", "Play here", "Hosting", "History", "Backups")
 			})
 			ui.Box().Style(sty.Grow(1), sty.Width(sty.Fill), sty.MinWidth(0), sty.MinHeight(0)).Children(func() {
 				ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 24, 18, 24)).
@@ -181,6 +185,10 @@ func (a *App) serverView(r *ui.Route, id string) {
 					Hidden(func() bool { return s.tab.Get() != 1 }).Children(func() { s.local.view() })
 				ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 24, 18, 24)).
 					Hidden(func() bool { return s.tab.Get() != 2 }).Children(func() { s.hosting.view() })
+				ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 24, 18, 24)).
+					Hidden(func() bool { return s.tab.Get() != historyTab }).Children(func() { s.historyView() })
+				ui.Column().Style(sty.Width(sty.Fill), sty.Height(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Padding(20, 24, 18, 24)).
+					Hidden(func() bool { return s.tab.Get() != backupsTab }).Children(func() { s.backupsView() })
 			})
 		})
 	})

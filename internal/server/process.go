@@ -42,6 +42,11 @@ type Runner struct {
 	done     chan struct{}
 	doneOnce sync.Once
 	stopping bool
+	asking   sync.Mutex
+	answer   func(msg string) // sees each message while a command waits for its answer
+	online   []string
+
+	OnPlayers func(names []string) // called when someone joins or leaves; optional
 }
 
 func NewRunner(onLine func(string), onStatus func(ServerStatus)) *Runner {
@@ -167,6 +172,7 @@ func (r *Runner) Start(dir, javaPath string, sw model.SoftwareState, memoryMB in
 	r.stopping = false
 	r.lines = nil
 	r.errors = nil
+	r.online = nil
 	r.status = ServerStatus{Running: true, Starting: true, StartedAt: time.Now()}
 	st := r.status
 	r.mu.Unlock()
@@ -254,6 +260,7 @@ func (r *Runner) handleLine(line string) {
 	}
 	st := r.status
 	r.mu.Unlock()
+	r.readMessage(line)
 	if r.onLine != nil {
 		r.onLine(line)
 	}
@@ -284,6 +291,7 @@ func (r *Runner) wait(cmd *exec.Cmd, done chan struct{}, pipes *sync.WaitGroup) 
 	r.status.ExitCode = &code
 	st := r.status
 	r.mu.Unlock()
+	r.setOnline(nil)
 	r.doneOnce.Do(func() { close(done) })
 	if r.onStatus != nil {
 		r.onStatus(st)
@@ -323,6 +331,36 @@ func (r *Runner) Send(line string) error {
 	}
 	_, err := io.WriteString(stdin, line+"\n")
 	return err
+}
+
+// saveTimeout is how long a running server may take to write its worlds.
+var saveTimeout = 2 * time.Minute
+
+// WhileSaved lets a running server write its worlds to disk, and calls fn while
+// it leaves those files alone. Players can keep playing.
+func (r *Runner) WhileSaved(ctx context.Context, fn func() error) error {
+	before := r.Status()
+	if !before.Running || !before.Ready {
+		return errors.New("the server has not finished starting")
+	}
+	if err := r.Send("save-off"); err != nil {
+		return err
+	}
+	defer func() { _ = r.Send("save-on") }()
+	_, err := r.ask(ctx, "save-all flush", saveTimeout, func(msg string) bool { return msg == "Saved the game" })
+	if errors.Is(err, errNoAnswer) {
+		return errors.New("the server did not save its world in time")
+	}
+	if err != nil {
+		return err
+	}
+	if err := fn(); err != nil {
+		return err
+	}
+	if now := r.Status(); !now.Running || !now.StartedAt.Equal(before.StartedAt) {
+		return errors.New("the server stopped during the backup")
+	}
+	return nil
 }
 
 func (r *Runner) Stop(ctx context.Context) error {

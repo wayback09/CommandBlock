@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"dev.servebuilder.app/internal/applog"
+	"dev.servebuilder.app/internal/backup"
 	"dev.servebuilder.app/internal/model"
 	"dev.servebuilder.app/internal/server"
 )
@@ -59,6 +60,7 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 	}
 
 	const (
+		stageSave  = "Back up your world"
 		stageJava  = "Get Java ready"
 		stageTest  = "First test start"
 		stageSetUp = "AI sets up the server"
@@ -70,6 +72,11 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 		stagePlugins = "Install " + plan.Installs[0].Name
 	}
 	stages := []string{stageSoftware}
+	worlds := backup.For(r.Store, projectID)
+	hasWorld := worlds.HasWorld()
+	if hasWorld {
+		stages = []string{stageSave, stageSoftware}
+	}
 	if len(plan.Installs) > 0 {
 		stages = append(stages, stagePlugins)
 	}
@@ -82,8 +89,20 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 		stages = append(stages, stageCheck)
 	}
 	s.steps = newStepper(emit, PhaseBuild, stages...)
-	s.steps.next(stageSoftware)
 	defer func() { s.steps.finish(err) }()
+	if hasWorld {
+		s.steps.next(stageSave)
+		if err := s.backUp(worlds); err != nil {
+			return err
+		}
+	}
+	s.steps.next(stageSoftware)
+	s.keepCurrentVersion()
+	defer func() {
+		if err != nil {
+			s.saveVersion("A build that was not finished", "")
+		}
+	}()
 
 	if plan.ServerSoftware.URL == "" || plan.ServerSoftware.Retired() {
 		emitStatus(emit, PhaseBuild, "Resolving "+spec.Loader.Label()+" "+spec.MCVersion)
@@ -235,7 +254,7 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 	}
 
 	messages := []Message{
-		{Role: "system", Content: buildPrompt(spec, plan, swState, s.eulaAccepted, dry)},
+		{Role: "system", Content: buildPrompt(spec, plan, swState, s.eulaAccepted, dry) + s.historyNote()},
 		{Role: "user", Content: "Configure the server workspace now, write and compile any generated items, then call finish_phase with a short summary."},
 	}
 	tools := buildTools()
@@ -264,13 +283,14 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 				report.Errors = append(report.Errors, cerr.Error())
 			}
 		}
+		s.saveChecked(report)
 		for attempt := 0; attempt < 2 && (!report.Ready || len(report.Errors) > 0); attempt++ {
 			s.steps.next("Fix startup problems")
 			emitStatus(emit, PhaseBuild, fmt.Sprintf("Fixing startup problems (attempt %d)", attempt+1))
 			s.done = false
 			s.summary = ""
 			repairMessages := []Message{
-				{Role: "system", Content: repairPrompt(spec, plan, report)},
+				{Role: "system", Content: repairPrompt(spec, plan, report) + s.sinceLastWorking()},
 				{Role: "user", Content: "Fix the startup problems now using the tools, then call finish_phase."},
 			}
 			if _, rerr := s.toolLoop(repairMessages, tools, 12); rerr != nil {
@@ -290,6 +310,7 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 				}
 				report.Errors = append(report.Errors, cerr.Error())
 			}
+			s.saveChecked(report)
 		}
 		if s.eulaAccepted && report.Ready && len(report.Errors) > 0 {
 			s.addActivity(fmt.Sprintf("The server starts, but still logs %d error line(s). First: %s", len(report.Errors), trimText(report.Errors[0], 200)))
@@ -319,7 +340,28 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 	}); err != nil {
 		return err
 	}
+	s.saveVersion(s.summary, "") // now with the finished plan
 	emitStatus(emit, PhaseBuild, "Server build complete")
+	return nil
+}
+
+// backUp saves the world before the AI changes the server. Without a backup the
+// work goes on, except when another Minecraft would convert the world for good.
+func (s *session) backUp(worlds *backup.Set) error {
+	_, err := worlds.CreateIfChanged(s.ctx, backup.BeforeChanges, func(done, total int64) {
+		s.steps.update(fmt.Sprintf("%d of %d MB", done>>20, total>>20), float64(done)/float64(max(total, 1)))
+	})
+	if err == nil {
+		return nil
+	}
+	if s.ctx.Err() != nil {
+		return s.ctx.Err()
+	}
+	var sw model.SoftwareState
+	if s.r.Store.ReadStateJSON(s.projectID, "software.json", &sw) == nil && (sw.Loader != s.spec.Loader || sw.MCVersion != s.spec.MCVersion) {
+		return fmt.Errorf("back up the world before changing the Minecraft version: %w", err)
+	}
+	s.addActivity("Could not back up the world: " + err.Error())
 	return nil
 }
 
@@ -366,6 +408,9 @@ func buildTools() []Tool {
 		validateConfigTool(),
 		buildGeneratedTool(),
 		runServerCheckTool(),
+		viewHistoryTool(),
+		compareVersionTool(),
+		restoreFileTool(),
 		finishPhaseTool(),
 	}
 }

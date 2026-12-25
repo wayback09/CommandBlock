@@ -18,14 +18,14 @@ import (
 
 func TestHomeNewServerSettingsAndTabs(t *testing.T) {
 	a := NewApp(t.TempDir(), t.TempDir(), hosting.NewMemorySecrets())
-	tt := ui.NewTester(a.View, 1200, 1200)
+	tt := ui.NewTester(a.View, 1200, 1700)
 	if !tt.HasText("CommandBlock") {
 		t.Fatalf("missing app title, texts=%q", tt.Texts())
 	}
 	if !tt.HasText("No servers yet") {
 		t.Fatalf("missing empty state")
 	}
-	if !tt.HasText("Connect an AI provider to start") {
+	if !tt.HasText("Connect an AI to start") {
 		t.Fatalf("missing AI setup banner")
 	}
 	if err := tt.Click("New server"); err != nil {
@@ -132,7 +132,7 @@ func TestPlanReviewAndChatNavigation(t *testing.T) {
 			t.Errorf("missing %q in review, texts=%q", want, tt.Texts())
 		}
 	}
-	if !tt.HasText("Connect your AI provider to use the AI agent.") {
+	if !tt.HasText("Connect an AI to plan and build your server.") {
 		t.Error("missing AI setup banner on server page")
 	}
 	if err := tt.Click("Back to chat"); err != nil {
@@ -192,7 +192,7 @@ func TestSettingsModelSelectorAutoLoads(t *testing.T) {
 	// The provider model selector must appear with the fetched models.
 	tt.Advance(50 * time.Millisecond)
 	joined = strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(joined, "Choose from provider models") {
+	if !strings.Contains(joined, "Pick a model") {
 		t.Fatalf("model selector missing after load; texts=%q", joined)
 	}
 	if err := tt.Click("Save settings"); err != nil {

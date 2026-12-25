@@ -110,7 +110,7 @@ func TestScaffoldTemplatesAndIdempotency(t *testing.T) {
 	nroot := filepath.Join(ws, "plugins-src", "forge-shop")
 	nmods, _ := os.ReadFile(filepath.Join(nroot, "src/main/resources/META-INF/neoforge.mods.toml"))
 	nbuild, _ := os.ReadFile(filepath.Join(nroot, "build.gradle"))
-	if !strings.Contains(string(nmods), `modId="forge-shop"`) || !strings.Contains(string(nmods), `versionRange="[21.1,)"`) {
+	if !strings.Contains(string(nmods), `modId="forge_shop"`) || !strings.Contains(string(nmods), `versionRange="[21.1,)"`) {
 		t.Fatalf("neoforge.mods.toml = %s", nmods)
 	}
 	if !strings.Contains(string(nbuild), `version = '21.1.180'`) || !strings.Contains(string(nbuild), `id 'net.neoforged.moddev'`) {

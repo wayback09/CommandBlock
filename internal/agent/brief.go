@@ -38,6 +38,7 @@ func (r *Runner) Brief(ctx context.Context, projectID string, history []model.Ch
 	s.steps = newStepper(emit, PhaseBrief)
 	s.steps.next("Understanding your request")
 	defer func() { s.steps.finish(err) }()
+	s.keepCurrentVersion() // while the approved plan is still the one on disk
 	sysPrompt := briefPrompt(projectName)
 	if existingSpec.MCVersion != "" && existingSpec.Loader.Valid() {
 		sysPrompt += "\n\nCurrent saved server preferences (ServerSpec):\n" + specJSON(existingSpec) + "\nIf the user asks to change, add to, or remove something, call submit_spec with the COMPLETE updated preferences, preserving existing values that were not mentioned. Keep loader/Minecraft version unless the user explicitly changes them."

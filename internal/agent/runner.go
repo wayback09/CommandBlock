@@ -447,6 +447,12 @@ func (s *session) runTool(name, rawArgs string) (string, error) {
 		return s.toolBuildGenerated(rawArgs)
 	case "run_server_check":
 		return s.toolRunServerCheck(rawArgs)
+	case "view_history":
+		return s.toolViewHistory()
+	case "compare_version":
+		return s.toolCompareVersion(rawArgs)
+	case "restore_file":
+		return s.toolRestoreFile(rawArgs)
 	case "finish_phase":
 		return s.toolFinishPhase(rawArgs)
 	}
