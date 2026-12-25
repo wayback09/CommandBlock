@@ -55,6 +55,7 @@ type App struct {
 	projects     *ui.Signal[[]model.ProjectMeta]
 	router       *ui.Router
 	win          *mygo.Window
+	root         atomic.Pointer[ui.Context]
 	closing      atomic.Bool
 	running      map[string]*serverUI // servers with an AI run in progress; UI thread only
 
@@ -136,6 +137,7 @@ func (a *App) AttachWindow(win *mygo.Window) { a.win = win }
 
 func (a *App) View() {
 	c := ui.Current()
+	a.root.Store(c)
 	c.SetThemes(nordicMintLightTheme(), nordicMintDarkTheme())
 	ui.Watch(a.router.Path, func(p, _ string) {
 		applog.Info("ui", "opened "+p)
@@ -226,6 +228,10 @@ func (a *App) post(fn func()) {
 	}
 	if a.win != nil {
 		a.win.Update(fn)
+		return
+	}
+	if root := a.root.Load(); root != nil { // a test, which has no window
+		root.Post(fn)
 		return
 	}
 	fn()

@@ -42,13 +42,16 @@ type Runner struct {
 	done     chan struct{}
 	doneOnce sync.Once
 	stopping bool
-	saved    chan struct{} // gets a value when the server has saved its worlds
+	asking   sync.Mutex
+	answer   func(msg string) // sees each message while a command waits for its answer
+	online   []string
+
+	OnPlayers func(names []string) // called when someone joins or leaves; optional
 }
 
 func NewRunner(onLine func(string), onStatus func(ServerStatus)) *Runner {
 	return &Runner{
 		maxLines: 2000,
-		saved:    make(chan struct{}, 1),
 		onLine:   onLine,
 		onStatus: onStatus,
 	}
@@ -169,6 +172,7 @@ func (r *Runner) Start(dir, javaPath string, sw model.SoftwareState, memoryMB in
 	r.stopping = false
 	r.lines = nil
 	r.errors = nil
+	r.online = nil
 	r.status = ServerStatus{Running: true, Starting: true, StartedAt: time.Now()}
 	st := r.status
 	r.mu.Unlock()
@@ -256,12 +260,7 @@ func (r *Runner) handleLine(line string) {
 	}
 	st := r.status
 	r.mu.Unlock()
-	if strings.Contains(line, "Saved the game") && !strings.Contains(line, "<") { // not a player saying so
-		select {
-		case r.saved <- struct{}{}:
-		default:
-		}
-	}
+	r.readMessage(line)
 	if r.onLine != nil {
 		r.onLine(line)
 	}
@@ -292,6 +291,7 @@ func (r *Runner) wait(cmd *exec.Cmd, done chan struct{}, pipes *sync.WaitGroup) 
 	r.status.ExitCode = &code
 	st := r.status
 	r.mu.Unlock()
+	r.setOnline(nil)
 	r.doneOnce.Do(func() { close(done) })
 	if r.onStatus != nil {
 		r.onStatus(st)
@@ -343,23 +343,16 @@ func (r *Runner) WhileSaved(ctx context.Context, fn func() error) error {
 	if !before.Running || !before.Ready {
 		return errors.New("the server has not finished starting")
 	}
-	select {
-	case <-r.saved:
-	default:
-	}
 	if err := r.Send("save-off"); err != nil {
 		return err
 	}
 	defer func() { _ = r.Send("save-on") }()
-	if err := r.Send("save-all flush"); err != nil {
-		return err
-	}
-	select {
-	case <-r.saved:
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(saveTimeout):
+	_, err := r.ask(ctx, "save-all flush", saveTimeout, func(msg string) bool { return msg == "Saved the game" })
+	if errors.Is(err, errNoAnswer) {
 		return errors.New("the server did not save its world in time")
+	}
+	if err != nil {
+		return err
 	}
 	if err := fn(); err != nil {
 		return err

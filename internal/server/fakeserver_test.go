@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,9 +27,22 @@ func TestMain(m *testing.M) {
 			f, _ := os.OpenFile("commands.txt", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 			fmt.Fprintln(f, in.Text())
 			f.Close()
+			say := func(text string) { fmt.Println("[12:00:01 INFO]: " + text) }
+			switch strings.TrimPrefix(in.Text(), "minecraft:") {
+			case "ban Anna":
+				say("<bob> Banned Anna: lol")
+				say("System chat: \x1b[38;2;255;85;85mBanned Anna: Banned by an operator.\x1b[0m")
+			case "op anna":
+				say("Made Bob a server operator") // someone else did that
+				say("Made Anna a server operator")
+			case "whitelist add Nobody":
+				say("That player does not exist")
+			case "whitelist on":
+				say("Whitelist is now turned on")
+			}
 			if in.Text() == "save-all flush" {
 				fmt.Println("[12:00:01 INFO]: <bob> Saved the game")
-				fmt.Println("[12:00:01 INFO]: Saved the game")
+				fmt.Println("[12:00:01 INFO]: System chat: \x1b[0mSaved the game\x1b[0m")
 			}
 		}
 		if in.Text() == "stop" && mode == "stops" {

@@ -24,6 +24,7 @@ type localSession struct {
 	status *ui.Signal[server.ServerStatus]
 	lines  *ui.Signal[[]string]
 	errMsg *ui.Signal[string]
+	online *ui.Signal[[]string] // who is playing
 	redraw atomic.Bool
 
 	job       *ui.Signal[string]  // the backup work that is going on, or ""
@@ -44,6 +45,7 @@ func (a *App) localSessionFor(id string) *localSession {
 		status: ui.NewSignal(server.ServerStatus{}),
 		lines:  ui.NewSignalFunc([]string{}, nil),
 		errMsg: ui.NewSignal(""),
+		online: ui.NewSignalFunc([]string{}, nil),
 
 		job:     ui.NewSignal(""),
 		jobFrac: ui.NewSignal(-1.0),
@@ -68,6 +70,7 @@ func (a *App) localSessionFor(id string) *localSession {
 			})
 		},
 	)
+	s.runner.OnPlayers = func(names []string) { a.post(func() { s.online.Set(names) }) }
 	a.local[id] = s
 	return s
 }
@@ -124,6 +127,15 @@ type localUI struct {
 	frac      *ui.Signal[float64] // of the Java download, negative when unknown
 	cmd       *ui.Signal[string]
 	rev       *ui.Signal[int] // bumped when a build finishes
+
+	c         *ui.Context
+	pane      *ui.Signal[int] // 0 is the console, 1 the players
+	people    *ui.Signal[int] // bumped when the lists of players may have changed
+	addName   *ui.Signal[string]
+	playerErr *ui.Signal[string]
+	waiting   *ui.Signal[bool] // for the server to answer
+	sure      *ui.Signal[*sureAsk]
+	sureOpen  *ui.Signal[bool]
 }
 
 func newLocalUI(a *App, id string, tab *ui.Signal[int]) *localUI {
@@ -140,10 +152,19 @@ func newLocalUI(a *App, id string, tab *ui.Signal[int]) *localUI {
 		frac:      ui.NewSignal(-1.0),
 		cmd:       ui.NewSignal(""),
 		rev:       ui.NewSignal(0),
+
+		pane:      ui.NewSignal(0),
+		people:    ui.NewSignal(0),
+		addName:   ui.NewSignal(""),
+		playerErr: ui.NewSignal(""),
+		waiting:   ui.NewSignal(false),
+		sure:      ui.NewSignal[*sureAsk](nil),
+		sureOpen:  ui.NewSignal(false),
 	}
 }
 
 func (l *localUI) view() {
+	l.c = ui.Current()
 	logText("ui", l.session.errMsg)
 	logText("ui", l.progress)
 	ui.Dynamic(func() {
@@ -151,6 +172,7 @@ func (l *localUI) view() {
 		l.panel()
 	})
 	l.eulaDialog()
+	l.sureDialog()
 }
 
 func (l *localUI) panel() {
@@ -193,7 +215,14 @@ func (l *localUI) panel() {
 						stt := st.Get()
 						switch {
 						case stt.Running && stt.Ready:
-							return "Running — ready for players"
+							switch n := len(l.session.online.Get()); n {
+							case 0:
+								return "Running — ready for players"
+							case 1:
+								return "Running — 1 player online"
+							default:
+								return fmt.Sprintf("Running — %d players online", n)
+							}
 						case stt.Running:
 							return "Starting the server…"
 						case !stt.StartedAt.IsZero():
@@ -242,7 +271,7 @@ func (l *localUI) panel() {
 				ui.Text("Before the first start, CommandBlock asks you to accept the Minecraft EULA. You can accept it in the dialog when you press Start, or in the plan review.").Style(smallMuted)
 			})
 		})
-		ui.Show(func() bool { stt := st.Get(); return stt.Running && stt.Ready }, func() {
+		ui.Show(func() bool { stt := st.Get(); return stt.Running && stt.Ready && l.pane.Get() == 0 }, func() {
 			ui.Column().Style(cardStyle).Children(func() {
 				ui.Text("How to join").Style(h3Style)
 				ui.Text(fmt.Sprintf("On this computer:  localhost:%d", spec.Port)).Style(bodyStyle)
@@ -253,11 +282,12 @@ func (l *localUI) panel() {
 			})
 		})
 		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Gap(6)).Children(func() {
-			ui.Text("Console").Style(h3Style)
+			ui.Row().Children(func() { ui.Segmented(l.pane, "Console", "Players") })
+			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0)).Hidden(func() bool { return l.pane.Get() != 1 }).Children(func() { l.playersPane(sw.Loader) })
 			ui.ScrollView().FollowEnd().Style(
 				s.Grow(1), s.MinHeight(120), s.Padding(10), s.Radius(8), s.Background(s.Palette.Background),
 				s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Gap(2), s.MinWidth(0),
-			).Children(func() {
+			).Hidden(func() bool { return l.pane.Get() != 0 }).Children(func() {
 				ui.Dynamic(func() {
 					lines := l.session.lines.Get()
 					if len(lines) == 0 {
@@ -271,7 +301,7 @@ func (l *localUI) panel() {
 					})
 				})
 			})
-			ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.MinWidth(0)).Children(func() {
+			ui.Row().Style(s.Direction(s.Horizontal), s.Gap(8), s.MinWidth(0)).Hidden(func() bool { return l.pane.Get() != 0 }).Children(func() {
 				ui.TextInput(l.cmd).Placeholder("Type a server command…").OnSubmit(l.sendCommand).Label("Console command").Style(s.Grow(1), s.MinWidth(0))
 				ui.Button("Send").Disabled(func() bool { return !st.Get().Running }).OnClick(l.sendCommand)
 			})
