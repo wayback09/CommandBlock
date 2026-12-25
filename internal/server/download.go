@@ -44,7 +44,7 @@ func newRequest(ctx context.Context, urlStr string) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "CommandBlock/0.1.0 (desktop app)")
+	req.Header.Set("User-Agent", "CommandBlock/0.1.1 (desktop app)")
 	return req, nil
 }
 

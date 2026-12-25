@@ -222,7 +222,7 @@ func fetchText(ctx context.Context, client *http.Client, urlStr string) (string,
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "CommandBlock/0.1.0 (desktop app)")
+	req.Header.Set("User-Agent", "CommandBlock/0.1.1 (desktop app)")
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err

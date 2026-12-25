@@ -290,7 +290,7 @@ func (c *Client) chatOnce(ctx context.Context, messages []Message, tools []Tool,
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream, application/json")
-	req.Header.Set("User-Agent", "CommandBlock/0.1.0 (desktop app)")
+	req.Header.Set("User-Agent", "CommandBlock/0.1.1 (desktop app)")
 	if c.Config.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Config.APIKey)
 	}

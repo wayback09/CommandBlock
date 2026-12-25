@@ -98,7 +98,7 @@ func (c *Calagopus) api(ctx context.Context, method, suffix string, body any) (i
 	}
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "CommandBlock/0.1.0 (desktop app)")
+	req.Header.Set("User-Agent", "CommandBlock/0.1.1 (desktop app)")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

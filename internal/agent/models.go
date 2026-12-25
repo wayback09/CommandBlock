@@ -73,7 +73,7 @@ func (c *Client) listModelsOnce(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "CommandBlock/0.1.0 (desktop app)")
+	req.Header.Set("User-Agent", "CommandBlock/0.1.1 (desktop app)")
 	if c.Config.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Config.APIKey)
 	}

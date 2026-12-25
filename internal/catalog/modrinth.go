@@ -16,7 +16,7 @@ import (
 	"dev.servebuilder.app/internal/netx"
 )
 
-const userAgent = "CommandBlock/0.1.0 (desktop app)"
+const userAgent = "CommandBlock/0.1.1 (desktop app)"
 
 type Modrinth struct {
 	BaseURL string
