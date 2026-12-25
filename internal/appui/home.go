@@ -24,10 +24,10 @@ func (a *App) homeView(r *ui.Route) {
 				ui.Show(func() bool { return !a.aiConfigured.Get() }, func() {
 					ui.Row().Style(s.Of(warnCardStyle, s.Padding(12, 14), s.Radius(12)), s.Align(s.Center), s.Gap(12), s.Width(s.Fill)).Children(func() {
 						ui.Column().Style(s.Grow(1), s.Gap(2), s.MinWidth(0)).Children(func() {
-							ui.Text("Connect an AI provider to start").Style(h3Style)
-							ui.Text("Bring your own OpenAI-compatible endpoint and key. It is stored in your system keychain.").Style(mutedStyle)
+							ui.Text("Connect an AI to start").Style(h3Style)
+							ui.Text("You need a key from an AI company. You can get one for free in a few minutes.").Style(mutedStyle)
 						})
-						ui.Button("Open settings").Style(cardSecondaryButtonStyle).OnClick(func() { a.router.Push("/settings") })
+						ui.Button("Show me how").Style(cardSecondaryButtonStyle).OnClick(func() { a.router.Push("/settings") })
 					})
 				})
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.MinWidth(0)).Children(func() {

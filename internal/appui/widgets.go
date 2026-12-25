@@ -3,6 +3,8 @@ package appui
 import (
 	"fmt"
 	"net"
+	"regexp"
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -256,6 +258,23 @@ func localIP() string {
 }
 
 func pickPreferredModel(list []string) string {
+	if pick := newestGeminiFlash(list); pick != "" {
+		return pick
+	}
+	// OpenRouter marks its free models; never pick one that costs money there.
+	free := func(want string) string {
+		for _, id := range list {
+			if strings.HasSuffix(id, ":free") && !strings.HasPrefix(id, "~") && strings.Contains(id, want) {
+				return id
+			}
+		}
+		return ""
+	}
+	for _, want := range []string{"/glm-", "nemotron-3-ultra", "/gemma-", ""} {
+		if pick := free(want); pick != "" {
+			return pick
+		}
+	}
 	preferred := []string{
 		"gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-4.1",
 		"claude-3-5-sonnet", "claude-sonnet", "claude-3-5-haiku",
@@ -279,4 +298,19 @@ func pickPreferredModel(list []string) string {
 		return list[0]
 	}
 	return ""
+}
+
+var geminiFlash = regexp.MustCompile(`^(?:models/)?gemini-(\d+(?:\.\d+)?)-flash$`)
+
+// newestGeminiFlash returns Google's latest Flash model, which its free plan has.
+func newestGeminiFlash(list []string) string {
+	pick, newest := "", 0.0
+	for _, id := range list {
+		if m := geminiFlash.FindStringSubmatch(id); m != nil {
+			if v, err := strconv.ParseFloat(m[1], 64); err == nil && v > newest {
+				pick, newest = id, v
+			}
+		}
+	}
+	return pick
 }

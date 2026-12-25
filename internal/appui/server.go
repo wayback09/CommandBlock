@@ -171,8 +171,8 @@ func (a *App) serverView(r *ui.Route, id string) {
 					warnCardStyle, sty.Padding(12, 14), sty.Radius(12),
 					sty.Margin(0, 24, 8, 24), sty.Align(sty.Center), sty.Gap(12),
 				).Children(func() {
-					ui.Text("Connect your AI provider to use the AI agent.").Style(bodyStyle, sty.Grow(1), sty.MinWidth(0))
-					ui.Button("Open settings").Style(cardSecondaryButtonStyle).OnClick(func() { a.router.Push("/settings") })
+					ui.Text("Connect an AI to plan and build your server. You can get a key for free.").Style(bodyStyle, sty.Grow(1), sty.MinWidth(0))
+					ui.Button("Show me how").Style(cardSecondaryButtonStyle).OnClick(func() { a.router.Push("/settings") })
 				})
 			})
 			ui.Box().Style(sty.Padding(0, 24, 0, 24)).Children(func() {
