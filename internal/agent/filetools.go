@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"dev.servebuilder.app/internal/applog"
 	"dev.servebuilder.app/internal/server"
 	"dev.servebuilder.app/internal/workspace"
 )
@@ -301,8 +302,8 @@ func (s *session) saveWorkspaceFile(rel, content string) (ok bool, msg string) {
 		return false, "Error: " + err.Error()
 	}
 	if !inSource {
-		if backup, err := s.r.Store.BackupFile(s.projectID, clean); err == nil && backup != "" {
-			_ = backup
+		if err := s.history().NoteOriginal(clean); err != nil {
+			applog.Error("history", "could not keep the original", "file", clean, "err", err)
 		}
 	}
 	if err := workspace.WriteFileAtomic(abs, []byte(content), 0o644); err != nil {

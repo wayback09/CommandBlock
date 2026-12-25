@@ -239,6 +239,12 @@ func toolTitle(name, rawArgs string) string {
 		return "Compiling " + a.Slug
 	case "run_server_check":
 		return "Test-starting the server"
+	case "view_history":
+		return "Looking at earlier versions"
+	case "compare_version":
+		return "Comparing with an earlier version"
+	case "restore_file":
+		return "Putting back an earlier " + file
 	}
 	return "" // finish_phase ends the stage, which says so itself
 }

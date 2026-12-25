@@ -84,6 +84,12 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 	s.steps = newStepper(emit, PhaseBuild, stages...)
 	s.steps.next(stageSoftware)
 	defer func() { s.steps.finish(err) }()
+	s.keepCurrentVersion()
+	defer func() {
+		if err != nil {
+			s.saveVersion("A build that was not finished", "")
+		}
+	}()
 
 	if plan.ServerSoftware.URL == "" || plan.ServerSoftware.Retired() {
 		emitStatus(emit, PhaseBuild, "Resolving "+spec.Loader.Label()+" "+spec.MCVersion)
@@ -235,7 +241,7 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 	}
 
 	messages := []Message{
-		{Role: "system", Content: buildPrompt(spec, plan, swState, s.eulaAccepted, dry)},
+		{Role: "system", Content: buildPrompt(spec, plan, swState, s.eulaAccepted, dry) + s.historyNote()},
 		{Role: "user", Content: "Configure the server workspace now, write and compile any generated items, then call finish_phase with a short summary."},
 	}
 	tools := buildTools()
@@ -264,13 +270,14 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 				report.Errors = append(report.Errors, cerr.Error())
 			}
 		}
+		s.saveChecked(report)
 		for attempt := 0; attempt < 2 && (!report.Ready || len(report.Errors) > 0); attempt++ {
 			s.steps.next("Fix startup problems")
 			emitStatus(emit, PhaseBuild, fmt.Sprintf("Fixing startup problems (attempt %d)", attempt+1))
 			s.done = false
 			s.summary = ""
 			repairMessages := []Message{
-				{Role: "system", Content: repairPrompt(spec, plan, report)},
+				{Role: "system", Content: repairPrompt(spec, plan, report) + s.sinceLastWorking()},
 				{Role: "user", Content: "Fix the startup problems now using the tools, then call finish_phase."},
 			}
 			if _, rerr := s.toolLoop(repairMessages, tools, 12); rerr != nil {
@@ -290,6 +297,7 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 				}
 				report.Errors = append(report.Errors, cerr.Error())
 			}
+			s.saveChecked(report)
 		}
 		if s.eulaAccepted && report.Ready && len(report.Errors) > 0 {
 			s.addActivity(fmt.Sprintf("The server starts, but still logs %d error line(s). First: %s", len(report.Errors), trimText(report.Errors[0], 200)))
@@ -319,6 +327,7 @@ func (r *Runner) Build(ctx context.Context, projectID string, plan *model.Plan, 
 	}); err != nil {
 		return err
 	}
+	s.saveVersion(s.summary, "") // now with the finished plan
 	emitStatus(emit, PhaseBuild, "Server build complete")
 	return nil
 }
@@ -366,6 +375,9 @@ func buildTools() []Tool {
 		validateConfigTool(),
 		buildGeneratedTool(),
 		runServerCheckTool(),
+		viewHistoryTool(),
+		compareVersionTool(),
+		restoreFileTool(),
 		finishPhaseTool(),
 	}
 }
